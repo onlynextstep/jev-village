@@ -11,6 +11,12 @@ import net.minecraft.inventory.SimpleInventory;
 public final class EmeraldLaborChoices {
     private EmeraldLaborChoices() { }
 
+    /** Only sale candidacy crosses the public boundary. A possible bid is neither a price nor consent. */
+    public static boolean canBid(Inventory buyer) {
+        var coins = EmeraldAccountService.countEmeralds(buyer);
+        return coins.known() && buyer.size() == 8 && coins.emeraldCount() > 0;
+    }
+
     /** Current personal food only; this observation never moves items or grants access. */
     public static Map<String,Object> ownFoodInventory(Inventory carried,int reserve,int publicCargo){
         var raw=dev.zyzy.jev.city.CityFoodItems.raw(carried,8);

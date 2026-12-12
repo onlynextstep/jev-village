@@ -63,6 +63,7 @@ public final class CityFoodService {
     }
     private static void mealConsumed(net.minecraft.server.world.ServerWorld world,java.util.UUID city,VillagerEntity resident,net.minecraft.item.ItemStack eaten){
         resident.heal(ResidentFoodState.MEAL_HEAL_HP);
+        dev.zyzy.jev.city.economy.EmeraldLaborService.mealConsumed(world,city,resident);
         if(!eaten.isOf(net.minecraft.item.Items.CARROT))CityFoodAudit.nonCarrotMeal(world,city);
     }
     private static boolean canEat(VillagerEntity resident) {

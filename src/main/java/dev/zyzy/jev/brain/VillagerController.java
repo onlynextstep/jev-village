@@ -273,7 +273,11 @@ public final class VillagerController {
         var done=publicContact.completion(contactRouteToken);if(done==null)return;
         if(!contactMovingRecorded&&done.moved())recordPersonalFoodResult("PUBLIC_CONTACT","moving",false);
         recordPersonalFoodResult("PUBLIC_CONTACT",done.result(),false);contactRouteToken=null;
-        if(done.result().equals("arrived"))contactEncounter=personalRequestFacts()==null?"arrived-communication-not-observed":"arrived-public-request-available";
+        if(done.result().equals("arrived")){
+            contactEncounter=personalRequestFacts()==null?"arrived-communication-not-observed":"arrived-public-request-available";
+            // Only this ordinary visit completed. Succession uses a different token and completion handler.
+            dev.zyzy.jev.city.economy.EmeraldLaborService.publicPointArrived((ServerWorld)entity.getWorld(),entity);
+        }
         provider="vanilla";JevServerService.get(entity.getServer()).finishVillager(id());
     }
     private void cancelPublicContact(String reason){
@@ -418,6 +422,11 @@ public final class VillagerController {
         else{remoteWorld=null;provider="vanilla";service.finishVillager(id());}
     }
     public boolean personalFoodChoiceBusy(){return personalFoodChoiceBusy(null);}
+    public String personalFoodChoiceBlocker(){
+        var preview=LaborCandidateTrace.preview();
+        personalFoodChoiceBusy(preview);
+        return preview.firstBlocker();
+    }
     private boolean personalFoodChoiceBusy(Trace trace){return blocked(trace,"choice.successionOffer",successionOffer!=null)
             ||blocked(trace,"choice.foodPlanOffer",foodPlanOffer!=null)||blocked(trace,"choice.foodRequestOffer",foodRequestOffer!=null)
             ||blocked(trace,"choice.contactOffer",contactOffer!=null)||blocked(trace,"choice.privateSeedOffer",privateSeedOffer!=null);}
@@ -1467,33 +1476,40 @@ public final class VillagerController {
     }
 
     /** Only an exact, still-valid own WORK commute may yield to a later voluntary food visit. */
-    private boolean publicFoodOrderIdle() {
-        if(waterSurvivalRequired())return false;
-        return publicWorkOffer==null&&cityOrderContextIdle()
-                &&(routineAction==Action.IDLE||ownsExactWorkCommute());
+    private boolean publicFoodOrderIdle(Trace trace) {
+        if(blocked(trace,"publicFood.waterSurvival",waterSurvivalRequired()))return false;
+        return check(trace,"publicFood.publicWorkOfferAbsent",publicWorkOffer==null)&&cityOrderContextIdle(trace)
+                &&(routineAction==Action.IDLE||ownsExactWorkCommute(trace));
     }
 
-    private boolean ownsExactWorkCommute() {
-        if(!canYieldWorkRoutine()||routineDestination==null
-                ||!dev.zyzy.jev.city.PublicLaborRoutineHandoff.ownsCommute(entity,ownedWalkTarget)
-                ||!routineDestination.equals(ownedWalkTarget.getLookTarget().getBlockPos()))return false;
+    private boolean ownsExactWorkCommute() { return ownsExactWorkCommute(null); }
+    private boolean ownsExactWorkCommute(Trace trace) {
+        if(!canYieldWorkRoutine(trace)||blocked(trace,"routine.destinationAbsent",routineDestination==null)
+                ||!check(trace,"routine.ownsCommute",PublicLaborRoutineHandoff.ownsCommute(entity,ownedWalkTarget))
+                ||!check(trace,"routine.ownsTarget",routineDestination.equals(ownedWalkTarget.getLookTarget().getBlockPos())))return false;
         var navigation=entity.getNavigation();var path=navigation.getCurrentPath();
-        return path!=null&&routineDestination.equals(path.getTarget())
-                &&routineDestination.equals(navigation.getTargetPos());
+        return check(trace,"routine.pathPresent",path!=null)&&check(trace,"routine.pathTarget",routineDestination.equals(path.getTarget()))
+                &&check(trace,"routine.navigationTarget",routineDestination.equals(navigation.getTargetPos()));
     }
 
-    private boolean publicFoodInteractionReady() {
-        return routineAction!=Action.IDLE||entity.getNavigation().isIdle()
-                &&!entity.getBrain().hasMemoryModule(MemoryModuleType.WALK_TARGET);
+    private boolean publicFoodInteractionReady(Trace trace) {
+        return routineAction!=Action.IDLE||check(trace,"nearby.navigationIdle",entity.getNavigation().isIdle())
+                &&!blocked(trace,"nearby.walkTargetPresent",entity.getBrain().hasMemoryModule(MemoryModuleType.WALK_TARGET));
     }
 
     /** Preview only for the already selected public quote; no walking or inventory mutation. */
-    public boolean canPurchaseApproach(UUID cityId, UUID leader, BlockPos barrel) { return canPublicApproach(cityId,leader,barrel,false); }
-    public boolean canGrantApproach(UUID cityId,UUID leader,BlockPos barrel){return canPublicApproach(cityId,leader,barrel,true);}
-    private boolean canPublicApproach(UUID cityId,UUID leader,BlockPos barrel,boolean grant) {
+    public boolean canPurchaseApproach(UUID cityId, UUID leader, BlockPos barrel) { return canPublicApproach(cityId,leader,barrel,false,null); }
+    public boolean canGrantApproach(UUID cityId,UUID leader,BlockPos barrel){return canPublicApproach(cityId,leader,barrel,true,null);}
+    /** Return the first failing check from this preview without probing navigation a second time. */
+    public String grantApproachBlocker(UUID cityId,UUID leader,BlockPos barrel) {
+        var preview=LaborCandidateTrace.preview();
+        if(canPublicApproach(cityId,leader,barrel,true,preview))return null;
+        return Objects.requireNonNullElse(preview.firstBlocker(),lastPurchasePreview);
+    }
+    private boolean canPublicApproach(UUID cityId,UUID leader,BlockPos barrel,boolean grant,Trace trace) {
         lastPurchasePreview = "entity"; purchasePreviewPathTests = 0;
-        if (!(entity.getWorld() instanceof ServerWorld world) || !purchaseEligible(world, cityId, leader, barrel,grant)) return false;
-        if (purchaseNearby(barrel)) { lastPurchasePreview = "nearby"; return publicFoodInteractionReady(); }
+        if (!(entity.getWorld() instanceof ServerWorld world) || !purchaseEligible(world, cityId, leader, barrel,grant,trace)) return false;
+        if (purchaseNearby(barrel)) { lastPurchasePreview = "nearby"; return publicFoodInteractionReady(trace); }
         return purchaseRoute(world, cityId, barrel) != null;
     }
 
@@ -1503,7 +1519,7 @@ public final class VillagerController {
     private boolean assignPublicApproach(UUID token,UUID cityId,UUID leader,BlockPos barrel,boolean grant) {
         lastPurchasePreview = "entity"; purchasePreviewPathTests = 0;
         if (!(entity.getWorld() instanceof ServerWorld world) || token == null
-                || !purchaseEligible(world, cityId, leader, barrel,grant)) return false;
+                || !purchaseEligible(world, cityId, leader, barrel,grant,null)) return false;
         if (!(grant?dev.zyzy.jev.city.economy.EmeraldLaborService.grantActive(world,token,id(),cityId,leader,barrel)
                 :dev.zyzy.jev.city.economy.EmeraldLaborService.purchaseActive(world,token,id(),cityId,leader,barrel))) {
             lastPurchasePreview = "token"; return false;
@@ -1511,7 +1527,7 @@ public final class VillagerController {
         boolean nearby = purchaseNearby(barrel);
         if (nearby) lastPurchasePreview = "nearby";
         var route = nearby ? null : purchaseRoute(world, cityId, barrel);
-        if (nearby ? !publicFoodInteractionReady() : route == null) return false;
+        if (nearby ? !publicFoodInteractionReady(null) : route == null) return false;
         BlockPos destination=nearby?entity.getBlockPos():route.destination();
         BlockPos ownedBarrel=barrel.toImmutable();
         long epoch=CityRegistryState.get(world).knowledgeEpoch(cityId);
@@ -1659,31 +1675,35 @@ public final class VillagerController {
         return owned;
     }
 
-    private boolean purchaseEligible(ServerWorld world, UUID cityId, UUID leader, BlockPos barrel,boolean grant) {
+    private boolean purchaseEligible(ServerWorld world, UUID cityId, UUID leader, BlockPos barrel,boolean grant,Trace trace) {
         lastPurchasePreview = "entity";
-        if (!world.getServer().isOnThread() || world != world.getServer().getOverworld()
-                || barrel == null || cityId == null || leader == null || world.getEntity(id()) != entity) return false;
+        if (!check(trace,"entity.serverThread",world.getServer().isOnThread())
+                || !check(trace,"entity.overworld",world == world.getServer().getOverworld())
+                || blocked(trace,"entity.barrelMissing",barrel==null) || blocked(trace,"entity.cityMissing",cityId==null)
+                || blocked(trace,"entity.leaderMissing",leader==null) || blocked(trace,"entity.replaced",world.getEntity(id())!=entity)) return false;
         lastPurchasePreview = "action";
-        if (!publicFoodOrderIdle() || active || chiefId != null || foodTracked || foodRequested
-                || childApproach.active() || childApproachRequested || childChoiceRequested || routineRequested) return false;
+        if (!publicFoodOrderIdle(trace) || blocked(trace,"action.active",active) || blocked(trace,"action.chiefOrder",chiefId!=null)
+                || blocked(trace,"action.foodTracked",foodTracked) || blocked(trace,"action.foodRequested",foodRequested)
+                || blocked(trace,"action.childApproach",childApproach.active()) || blocked(trace,"action.childApproachRequested",childApproachRequested)
+                || blocked(trace,"action.childChoiceRequested",childChoiceRequested) || blocked(trace,"action.routineRequested",routineRequested)) return false;
         lastPurchasePreview = "mode";
-        if (!(grant?dev.zyzy.jev.city.economy.EmeraldLaborService.grantModeAllowed(world,cityId,id())
+        if (!check(trace,"mode.allowed",grant?dev.zyzy.jev.city.economy.EmeraldLaborService.grantModeAllowed(world,cityId,id())
                 :dev.zyzy.jev.city.economy.EmeraldLaborService.purchaseModeAllowed(world, cityId, id()))
-                || !dev.zyzy.jev.city.economy.EmeraldLaborService.enabled(world, cityId)) return false;
+                || !check(trace,"mode.enabled",dev.zyzy.jev.city.economy.EmeraldLaborService.enabled(world, cityId))) return false;
         // Preserve CityFoodScope's binding requirement; a new city becomes bound on
         // the normal 20-Tick food update, never by this navigation preview.
         var food = ((ResidentFoodAccess)entity).jev$foodState();
         lastPurchasePreview = "food-city-binding";
-        if (!food.writable() || !cityId.equals(food.city())) return false;
+        if (!check(trace,"food.writable",food.writable()) || !check(trace,"food.cityMatches",cityId.equals(food.city()))) return false;
         lastPurchasePreview = "scope";
-        if (!CityFoodScope.authorized(world, cityId, leader, entity, barrel, null)) return false;
+        if (!check(trace,"scope.authorized",CityFoodScope.authorized(world, cityId, leader, entity, barrel, null))) return false;
         lastPurchasePreview = "visible";
-        if (!cityAssignmentVisible(world, leader, barrel, null)) return false;
+        if (!cityAssignmentVisible(world, leader, barrel, null,trace)) return false;
         lastPurchasePreview = "barrel";
         if (!(new LoadedBlockView(world).getBlockEntity(barrel) instanceof BarrelBlockEntity storage)
-                || storage.getLootTable() != null) return false;
+                || blocked(trace,"barrel.lootTable",storage.getLootTable()!=null)) return false;
         lastPurchasePreview = "guard";
-        if (!dev.zyzy.jev.city.durability.FoodInventoryGuard.operationAllowed(entity.getInventory(), storage)) return false;
+        if (!check(trace,"inventory.operationAllowed",dev.zyzy.jev.city.durability.FoodInventoryGuard.operationAllowed(entity.getInventory(), storage))) return false;
         lastPurchasePreview = "eligible";
         return true;
     }
@@ -1695,7 +1715,7 @@ public final class VillagerController {
     private record PurchaseRoute(BlockPos destination) { }
     private PurchaseRoute purchaseRoute(ServerWorld world, UUID cityId, BlockPos barrel) {
         var city = CityRegistryState.get(world).residentOwner(entity.getUuid());
-        if (city == null || !city.id().equals(cityId)) return null;
+        if (city == null || !city.id().equals(cityId)) { lastPurchasePreview="path-owner-changed"; return null; }
         if (!(entity.getNavigation() instanceof MobNavigation)) {
             lastPurchasePreview = "navigation-type"; return null;
         }
@@ -2366,11 +2386,14 @@ public final class VillagerController {
     }
 
     private boolean cityAssignmentVisible(ServerWorld world, UUID leader, BlockPos barrel, BlockPos crop) {
-        if (!(world.getEntity(leader) instanceof VillagerEntity chief)
-                || chief.squaredDistanceTo(entity)>24*24
-                || !CityFoodScope.visibleResident(world,chief,entity)
-                || chief.getPos().squaredDistanceTo(Vec3d.ofCenter(barrel))>24*24
-                || !CityFoodScope.visible(world,chief,barrel)) return false;
+        return cityAssignmentVisible(world,leader,barrel,crop,null);
+    }
+    private boolean cityAssignmentVisible(ServerWorld world, UUID leader, BlockPos barrel, BlockPos crop, Trace trace) {
+        if (!(world.getEntity(leader) instanceof VillagerEntity chief)) return check(trace,"visible.chiefPresent",false);
+        if (blocked(trace,"visible.residentOutOfRange",chief.squaredDistanceTo(entity)>24*24)
+                || !check(trace,"visible.resident",CityFoodScope.visibleResident(world,chief,entity))
+                || blocked(trace,"visible.barrelOutOfRange",chief.getPos().squaredDistanceTo(Vec3d.ofCenter(barrel))>24*24)
+                || !check(trace,"visible.barrel",CityFoodScope.visible(world,chief,barrel))) return false;
         return crop==null || chief.getPos().squaredDistanceTo(Vec3d.ofCenter(crop))<=24*24
                 && CityFoodScope.visible(world,chief,crop);
     }

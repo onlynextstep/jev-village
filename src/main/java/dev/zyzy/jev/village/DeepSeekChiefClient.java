@@ -226,28 +226,29 @@ public final class DeepSeekChiefClient {
                 + "Reply JSON only: {\"action\":\"OFFER\",\"worker\":\"f0\",\"wage\":1,\"reason\":\"short explanation\"}, {\"action\":\"OFFER_YIELD\",\"worker\":\"f0\",\"wage\":1,\"reason\":\"short explanation\"}, "
                 + "{\"action\":\"SELL\",\"worker\":\"b0\",\"carrots\":1,\"price\":1,\"reason\":\"short explanation\"}, or {\"action\":\"GRANT\",\"worker\":\"g0\",\"carrots\":1,\"reason\":\"short explanation\"}, or {\"action\":\"SURVEY\",\"worker\":\"i0\",\"reason\":\"short explanation\"}, or {\"action\":\"WAIT\",\"reason\":\"short explanation\"}. "
                 + "OFFER requires privateSeed=true; OFFER_YIELD requires harvestYield=true. "
-                + "capturedDirectLaborProposalAliases lists every captured DIRECT alias per action, not current execution permission. OFFER uses one existing private carrot seed; OFFER_YIELD uses one actual harvest carrot to replant, with no pre-existing private seed required. Both keep the original net-delivery/wage terms. Empty DIRECT arrays do not exclude independent noticeOptions posting without a present worker, surveys, sales or grants. All original actions and WAIT remain optional. "
+                + "capturedDirectLaborProposalAliases lists options, not current execution permission. OFFER consumes a private seed. OFFER_YIELD replants from harvest with no pre-existing private seed. Empty lists still allow other actions including noticeOptions. "
                 + (snapshot.observation().containsKey("conditionalLaborPolicy")
-                    ? "Conditional seed modes and full work flows are defined once in observation.conditionalLaborPolicy.seedModes. "
+                    ? "See conditionalLaborPolicy.seedModes. "
                     : LaborSnapshot.workTerms(LaborSnapshot.SeedSource.HARVEST_YIELD)+" ")
-                + "OFFER fN: harvest/replant with one seed, deliver net new carrots; yield unknown. Wage 1..wageLimit is a proposal range, not advice. Conditional laborTerms use past funds; withinTimeWindow is recency only, never permission or current cash. Worker may refuse/counter; pay only after actual performance. "
-                + "SELL bN: 1..maxCarrots, 1..128 Emeralds TOTAL per batch. Buyer may buy/refuse/counter and separately consent to travel. Food goes to buyer, cash to treasury. Selling needs stock, not cash/jobs; quotes earn nothing. "
-                + "GRANT gN: choose any 1..maxCarrots real public carrots for any listed recipient, including yourself; no Emerald transfer/debt or zero-price sale. Recipient separately consents to travel and receiving; approval/movement is not delivery/eating. Every quantity/recipient is optional; no grant required. "
-                + "SURVEY iN: voluntarily visit that exact site/direction yourself; no goods, money, orders or guaranteed knowledge. public_farm/public_farm_store_geometry source public-asset-register-current-read is lawful geometry/use captured at captureTick, not a past announcement or current crop age/yield/stock. public_farm_store_geometry is predicted distance/path/ray geometry for one store/field pair, not observed stock/workers or work permission. Only actual local sight adds crop facts. Omitted sites may exist/be reachable. Business and WAIT stay optional; unseen stock/demand are unknown/null, not empty or inferred from history. "
-                + "Candidates are proposals, not population/priorities. Conditional laborTerms bind both legs and exact field/store. fieldRef pN indexes laborFieldObservations row N by columns; all workers inherit laborTermsShared with funding/policy refs into observation. Past sight guarantees no current maturity/stock/payment. All actions/terms optional; no new resources. "
-                + "Private food is not allocated to others. Public food requires consent, actual purchase/GRANT delivery, then eating. WAIT feeds nobody; seeds are not meals. "
-                + "Buyer food: near-visible; null unknown; pendingMeal already due; worker links fN; self is you. No wealth/consent inferred. "
-                + "resident.id links same-city visible workers/buyers to public receipts across rounds; fN/bN are request-local. Past paid wages do not reveal current wallets; null sight is unknown. Food never spoils. "
-                + "recentPublicRequests voluntarily ask to hear food/job terms, not consent, entitlements or resources. PLANNED means a proposal, not service. Freely choose any legal candidate or WAIT; invent no jobs/stock. "
-                + "Receipts are retained settlements; zero gives no price. SELLER_QUOTE=ask, BUYER_COUNTER=bid, UNKNOWN=unproven, SELLER_ACCEPTED_TERMS=agreement. TRAVEL_WAIT/DECLINE=travel choice; *_UNAVAILABLE=failure. Neither proves price acceptance/wealth. Hunger: 24000 pending eligible ticks then 1HP each1200; peaceful no harm, easy floor10, normal floor1, hard lethal. Actual meal clears hunger/heals2; -1 damage clock means not pending. "
-                + "Reason: one line <=120 characters. No commands, coordinates or invented resources.");
+                + "OFFER fN: propose 1..wageLimit for harvest, replant and net delivery. Worker may counter/refuse. Pay only for performance. laborTermsShared applies to all workers. fieldRef pN means laborFieldObservations row N. Past funds/fields can change; withinTimeWindow is recency only. "
+                + "SELL bN: offer 1..maxCarrots for 1..128 Emeralds total to treasury. A listed buyer had capacity for a positive bid, not necessarily your price. Compare a single meal and smaller batches to actual wage receipts and prior offers. Buyer may counter, decline or wait. "
+                + "GRANT gN: offer 1..maxCarrots with no Emerald payment or debt. Transfers require separate resident consent, including travel when needed. "
+                + "SURVEY iN: visit only. public_farm and public_farm_store_geometry give registered sites at captureTick or predicted distance/path/ray geometry, not actual sight, stocks, yields or authority. "
+                + "Use resident.id across rounds; fN/bN/gN only this turn. self is you. Compare your pending meal with others. Private food is unallocated to others. One carrot feeds one adult. Consider today's accessible portions and next harvest after seed costs. "
+                + "Requests ask for terms. PLANNED, wages, travel and accepted offers do not feed anyone. Only settlement moves money or food. recentPublicCarrotPurchases are treasury purchases from residents. *_UNAVAILABLE is failure, not refusal. TRAVEL_WAIT/DECLINE are travel choices. Missing facts are unknown. "
+                + "Hunger damage after 24000 pending eligible ticks then 1HP each 1200. Peaceful none, easy floor10, normal floor1, hard lethal. Eating resets hunger and heals up to 2. "
+                + "Choose freely, including WAIT. Reason: one line <=120 characters. No commands, coordinates or invented resources.");
         var observation=RESIDENT_JSON.toJsonTree(snapshot.observation()).getAsJsonObject();
-        if(compactLaborHistory(observation))system.addProperty("content",system.get("content").getAsString()
-                + " History tables: each row maps columns in order and inherits shared fields unchanged; every row remains one complete record.");
-        if(snapshot.observation().containsKey("recentUndeliveredProposals"))system.addProperty("content",system.get("content").getAsString()
-                + " recentUndeliveredProposals is your own bounded retained proposal history, not current eligibility. NOT_DELIVERED means terms never reached the worker: not a worker refusal, contract, work, delivery or wage payment. localResultId is local history identity, not a provider request ID. Missing history is unknown, not proof no earlier proposal existed. Choose freely from fresh candidates or WAIT; this history grants no permission and does not request a retry.");
+        projectPublicPurchases(observation);
+        if(compactLaborHistory(observation) || hasNoticeContext(snapshot))
+            system.addProperty("content",system.get("content").getAsString()
+                    + " Table rows follow columns and inherit shared fields.");
+        if(observation.has("foodAccess"))system.addProperty("content",system.get("content").getAsString()
+                + " foodAccess tracks recent outcomes by resident. Compare unresolved inquiries with actual wages, deliveries and meals. deferredResidents are temporarily busy. uncoveredToday is a visible shortfall, not a forecast. Respect refusals. Consider why a quote or grant failed before choosing fresh terms. ATE alone does not identify the source.");
+        if(observation.has("recentUndeliveredProposals"))system.addProperty("content",system.get("content").getAsString()
+                + " NOT_DELIVERED means terms never reached the worker, not a worker refusal, job or payment. localResultId is local history only.");
         if(hasNoticeContext(snapshot))system.addProperty("content",system.get("content").getAsString()
-                + " At the exact known public point, you may post fixed voluntary work terms without a present worker. noticeAtPoint must be true for posting/maintenance; away you retain only your own bounded notice/results history, not current eligibility, work, paid wages or permission. noticeOptions are all lawful historical field/seed proposals, not current maturity/funds or permission. Reply {action:PUBLISH_JOB,field:nN,wage:integer,reason:text} only with no OPEN notice; REPLACE with the same complete fields replaces your OPEN notice. KEEP or WITHDRAW must include notice:<current id>,version:<current version>,reason. KEEP does not renew expiry. Wage 1..wageLimit is optional, not advice. Publishing pays/assigns nothing; residents must physically read and independently APPLY. WAIT and original actions stay legal. public_point SURVEY visits only the exact known address, with no automatic posting/knowledge. Notice context uses lossless tables: each row maps columns in order plus shared fields. nN is the id field, fieldRef pN references laborFieldObservations. Receipt zeros describe that event, not later contract totals. A failed posting has created=false, noticeId=null, localProposalId/proposedVersion only: no notice was created or previous notice replaced; it does not request a retry.");
+                + " Only when noticeAtPoint=true: use noticeOptions to post without a present worker. With no OPEN notice reply {action:PUBLISH_JOB,field:nN,wage:1..wageLimit,reason:text}. REPLACE uses same fields on OPEN. KEEP or WITHDRAW needs notice:id,version,reason. KEEP never extends expiry. Workers must read and choose APPLY. Posting assigns/pays nothing. Receipt zeros are event facts, not later contract totals. created=false with localProposalId means no notice was created or replaced. public_point SURVEY visits only.");
         messages.add(system);
         var state = new JsonObject(); state.addProperty("schema", snapshot.procurement()?"economy-company-public-inquiry-v1":"economy-chief-production-sales-v1");
         state.add("observation", observation);
@@ -327,7 +328,38 @@ public final class DeepSeekChiefClient {
         if(hasNoticeContext(snapshot))compactNoticeContext(state,observation);
         var user = new JsonObject(); user.addProperty("role", "user"); user.addProperty("content", state.toString()); messages.add(user); root.add("messages", messages);
         String body = root.toString();
+        if (!snapshot.procurement() && snapshot.review() == null && body.getBytes(StandardCharsets.UTF_8).length > 32768) {
+            // Different villagers and timestamps leave fewer shared fields. Keep all options and exact values.
+            if (!hasNoticeContext(snapshot)) compactNoticeContext(state, observation);
+            for (var key : List.of("surveys", "buyers", "recipients", "workers")) packList(state, key);
+            for (var key : List.of("farmCandidates", "recentPublicCarrotPurchases")) packList(observation, key);
+            system.addProperty("content", system.get("content").getAsString()
+                    + " Candidate and history tables: read each row in column order with all shared fields. Use the id or alias, never row number.");
+            user.addProperty("content", state.toString());
+            body = root.toString();
+        }
         return body;
+    }
+
+    private static void packList(JsonObject owner, String key) {
+        var rows = owner.get(key);
+        if (rows == null || !rows.isJsonArray()) return;
+        var table = noticeRows(rows.getAsJsonArray());
+        if (table != null && table.toString().length() < rows.toString().length()) owner.add(key, table);
+    }
+
+    /** Only the actual public exchange informs planning. Identity and provider receipts stay local. */
+    private static void projectPublicPurchases(JsonObject observation) {
+        var rows = observation.get("recentPublicCarrotPurchases");
+        if (rows == null || !rows.isJsonArray()) return;
+        var receipts = new JsonArray();
+        for (var row : rows.getAsJsonArray()) {
+            var receipt = new JsonObject();
+            for (var key : List.of("tick", "carrots", "emeralds"))
+                receipt.add(key, row.getAsJsonObject().get(key));
+            receipts.add(receipt);
+        }
+        observation.add("recentPublicCarrotPurchases", receipts);
     }
 
     private static boolean hasNoticeContext(LaborSnapshot snapshot){

@@ -211,10 +211,18 @@ public final class EmeraldLaborState extends PersistentState {
         markDirty();
     }
     /** Publicly expressed intent and public observation only; never private deliberation or permission. */
-    public record PublicRequest(UUID id,UUID city,UUID resident,String kind,long tick,String response,long responseTick) {
+    public record PublicRequest(UUID id,UUID city,UUID resident,String kind,long tick,String response,long responseTick,
+                                int carrots,int price,String result) {
+        public PublicRequest(UUID id,UUID city,UUID resident,String kind,long tick,String response,long responseTick) {
+            this(id,city,resident,kind,tick,response,responseTick,0,0,"unknown");
+        }
+        boolean open() {
+            return "ASK_PUBLIC".equals(kind) && !Set.of("TRADED","GRANTED","ATE").contains(response);
+        }
         public PublicRequest {
             if(id==null||city==null||resident==null||!Set.of("ASK_PUBLIC","SEEK_WORK").contains(kind)
-                    ||tick<0||!Set.of("UNOBSERVED","WAIT","PLANNED").contains(response)
+                    ||tick<0||!Set.of("UNOBSERVED","WAIT","PLANNED","QUOTED","GRANT_OFFER","DECLINED","FAILED","TRADED","GRANTED","ATE").contains(response)
+                    ||carrots<0||carrots>64||price<0||price>128||result==null||!result.matches("[a-z-]{1,64}")
                     ||responseTick< -1||responseTick>=0&&responseTick<tick)
                 throw new IllegalArgumentException("economy-public-food-request");
         }
@@ -292,6 +300,47 @@ public final class EmeraldLaborState extends PersistentState {
     private Map<UUID,PublicRequest> latestRequestsByResident(UUID city){
         var latest=new HashMap<UUID,PublicRequest>();for(var request:publicRequests(city))latest.put(request.resident(),request);return latest;
     }
+    /** Only this resident's latest actual expression. No inferred consent or permission on reload. */
+    public PublicRequest foodRequest(UUID city,UUID owner,long now) {
+        var request=latestRequestsByResident(city).get(owner);
+        return request!=null && request.kind().equals("ASK_PUBLIC") && request.tick()<=now
+                && request.responseTick()<=now && now-request.tick()<dev.zyzy.jev.city.ResidentFoodState.DAY_TICKS ? request:null;
+    }
+
+    public boolean foodOutcome(UUID id,UUID city,UUID owner,long now,String stage,int carrots,int price,String result) {
+        if(id==null)return false;
+        var r=foodRequest(city,owner,now);
+        if(r==null||!id.equals(r.id())||"ATE".equals(r.response())||!r.open()&&!"ATE".equals(stage))return false;
+        // A later meal does not identify the source of the food. Keep the independent trade/grant receipt.
+        if("ATE".equals(stage)){carrots=r.carrots();price=r.price();}
+        requests.put(id,new PublicRequest(id,city,owner,r.kind(),r.tick(),stage,now,carrots,price,result));
+        markDirty();
+        return true;
+    }
+
+    /** Public history for one game day. Never sends private balances or infers a missing food report. */
+    public Map<String,Object> foodAccess(UUID city,long now,int deferred,dev.zyzy.jev.city.CityFoodDemand demand) {
+        var current=latestRequestsByResident(city).values().stream()
+                .filter(r->"ASK_PUBLIC".equals(r.kind()) && r.tick()<=now && r.responseTick()<=now
+                        && now-r.tick()<dev.zyzy.jev.city.ResidentFoodState.DAY_TICKS)
+                .sorted(Comparator.comparingLong((PublicRequest r)->Math.max(r.tick(),r.responseTick())).reversed()
+                        .thenComparing(PublicRequest::id)).toList();
+        var view=new LinkedHashMap<String,Object>();
+        view.put("activeFoodRequests",(int)current.stream().filter(PublicRequest::open).count());
+        view.put("deferredResidents",deferred);
+        view.put("recent",current.stream().limit(4).map(r->Map.of(
+                "resident",dev.zyzy.jev.city.CityFoodWorkFeedback.residentAlias(city,r.resident()),
+                "askedAt",r.tick(),"tick",Math.max(r.tick(),r.responseTick()),
+                "stage",r.response().equals("UNOBSERVED")?"ASKED":r.response(),
+                "carrots",r.carrots(),"price",r.price(),"result",r.result())).toList());
+        if(demand!=null&&demand.complete()){
+            view.put("adultsPerDay",demand.adultResidents());
+            view.put("publicMeals",demand.publicFoodPortions());
+            if(demand.minimumUncoveredMeals()!=null)view.put("uncoveredToday",demand.minimumUncoveredMeals());
+        }
+        return Collections.unmodifiableMap(view);
+    }
+
     public PublicRequest express(UUID city,UUID resident,String kind,long tick){
         if(!enabled(city))throw new IllegalArgumentException("economy-public-request-disabled");
         var request=new PublicRequest(UUID.randomUUID(),city,resident,kind,tick,"UNOBSERVED",-1);
@@ -303,7 +352,7 @@ public final class EmeraldLaborState extends PersistentState {
         requests.put(request.id(),request);reviewAfterSettlement(city,tick);markDirty();return request;
     }
     public void observedRequests(List<UUID> ids,String response,long tick){
-        for(var id:ids){var r=requests.get(id);if(r!=null&&r.responseTick()<0)
+        for(var id:ids){var r=requests.get(id);if(r!=null&&r.responseTick()<0&&!(r.kind().equals("ASK_PUBLIC")&&response.equals("PLANNED")))
             requests.put(id,new PublicRequest(r.id(),r.city(),r.resident(),r.kind(),r.tick(),response,tick));}
         markDirty();
     }
@@ -322,6 +371,16 @@ public final class EmeraldLaborState extends PersistentState {
             throw new IllegalArgumentException("economy-labor-cooldown-capacity");
         next.put(city, tick); markDirty();
     }
+    public enum FoodTrigger {
+        ARRIVED(20), UNAVAILABLE(100), DEFERRED(80), OUTSTANDING(600);
+        final long delay;
+        FoodTrigger(long delay){this.delay=delay;}
+    }
+    /** Bring forward the next fresh question. No permit, automatic retry of an action or transfer. */
+    public void reviewFood(UUID city,long tick,FoodTrigger cause) {
+        if(enabled(city))defer(city,Math.min(next(city),Math.addExact(tick,cause.delay)));
+    }
+
     /** A real settlement or voluntarily expressed request opens observation, never an order. */
     public void reviewAfterSettlement(UUID city,long tick) {
         if(tick<0)throw new IllegalArgumentException("economy-labor-review-tick");
@@ -397,7 +456,8 @@ public final class EmeraldLaborState extends PersistentState {
         if(publicRows.size()>dev.zyzy.jev.city.CityRegistryState.MAX_CITIES*64)throw new IllegalArgumentException("economy-public-request-capacity");
         for(var entry:publicRows){var r=(NbtCompound)entry;
             var request=new PublicRequest(r.getUuid("id"),r.getUuid("city"),r.getUuid("resident"),r.getString("kind"),
-                    r.getLong("tick"),r.getString("response"),r.getLong("responseTick"));
+                    r.getLong("tick"),r.getString("response"),r.getLong("responseTick"),
+                    r.getInt("carrots"),r.getInt("price"),r.contains("result")?r.getString("result"):"unknown");
             if(state.requests.putIfAbsent(request.id(),request)!=null||state.publicRequests(request.city()).size()>64)
                 throw new IllegalArgumentException("economy-public-request-capacity");
         }
@@ -467,7 +527,8 @@ public final class EmeraldLaborState extends PersistentState {
         });
         var publicRows=new NbtList();for(var r:requests.values()){
             var row=new NbtCompound();row.putUuid("id",r.id());row.putUuid("city",r.city());row.putUuid("resident",r.resident());
-            row.putString("kind",r.kind());row.putLong("tick",r.tick());row.putString("response",r.response());row.putLong("responseTick",r.responseTick());publicRows.add(row);
+            row.putString("kind",r.kind());row.putLong("tick",r.tick());row.putString("response",r.response());row.putLong("responseTick",r.responseTick());
+            row.putInt("carrots",r.carrots());row.putInt("price",r.price());row.putString("result",r.result());publicRows.add(row);
         }
         var proposalRows=new NbtList();for(var r:undeliveredProposals.values()){
             var row=new NbtCompound();row.putUuid("id",r.id());row.putUuid("city",r.city());row.putUuid("chief",r.chief());row.putUuid("worker",r.worker());

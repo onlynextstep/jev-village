@@ -17,11 +17,15 @@ public final class LaborCandidateTrace {
     public static final class Trace {
         private final LinkedHashMap<String,Object> row=new LinkedHashMap<>();
         private String firstFalse;
+        private Trace() { }
+        public String firstBlocker() { return firstFalse; }
         private Trace(ServerWorld world,UUID actor,UUID city,BlockPos crop,BlockPos store,Object source){
             row.put("id",IDS.incrementAndGet());row.put("tick",world.getTime());row.put("actor",String.valueOf(actor));
             row.put("city",String.valueOf(city));row.put("crop",String.valueOf(crop));row.put("store",String.valueOf(store));row.put("source",String.valueOf(source));
         }
     }
+    /** A single local check, independent of logging and without any world reads. */
+    public static Trace preview() { return new Trace(); }
     public static Trace begin(ServerWorld world,UUID actor,UUID city,BlockPos crop,BlockPos store,Object source){
         return ENABLED?new Trace(world,actor,city,crop,store,source):null;
     }

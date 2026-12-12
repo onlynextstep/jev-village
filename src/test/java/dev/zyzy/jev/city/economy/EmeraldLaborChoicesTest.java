@@ -15,6 +15,9 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class EmeraldLaborChoicesTest {
+    @Test void publicSaleRequiresBidCapacityButOneWageStillAllowsNegotiation() throws Throwable {
+        EmeraldCodecTestRuntime.run("dev.zyzy.jev.city.economy.EmeraldLaborChoicesChecks", "publicSaleRequiresBidCapacityButOneWageStillAllowsNegotiation");
+    }
     @Test void laborTimeUsesNativeDefaultScheduleWithoutIndividualReadiness() throws Throwable {
         EmeraldCodecTestRuntime.run("dev.zyzy.jev.city.economy.EmeraldLaborChoicesChecks","laborTimeUsesNativeDefaultScheduleWithoutIndividualReadiness");
     }
@@ -135,6 +138,19 @@ class EmeraldLaborChoicesChecks {
         observation.put("futureHarvestForecast","Unknown forecast/yield. Each observed mature plot yields once with one seed cost; damaged soil needs repair.");
         observation.put("farmJob",java.util.Map.of("job","harvest and replant one mature carrot plot; deposit only its net new carrots","seedCost",1));
         observation.put("farmCandidateMeaning","Conditional two-leg proposals based on actual past local sight. Current resources unknown; recheck on arrival. Empty is not absent farmers or refusal.");
+        var recentAccess = java.util.stream.IntStream.range(0, 4).mapToObj(i -> java.util.Map.of(
+                "resident", residents.get(i).id(), "askedAt", tick + i, "tick", now - i,
+                "stage", "FAILED", "result", "economy-grant-candidate-changed", "carrots", 64 - i, "price", 128 - i)).toList();
+        observation.put("foodAccess", java.util.Map.of("activeFoodRequests", 64, "deferredResidents", 8,
+                "publicMeals", 1728, "uncoveredToday", 128, "adultsPerDay", 128, "recent", recentAccess));
+        var purchases = new EmeraldEconomyState();
+        for (int i = 0; i < 8; i++) {
+            purchases.recordPublicPurchase(new EmeraldEconomyState.PublicCarrotPurchase(city,
+                    java.util.UUID.randomUUID(), java.util.UUID.randomUUID(), java.util.UUID.randomUUID(),
+                    chief, tick + i, 64 - i, 128 - i, java.util.List.of(java.util.UUID.randomUUID(),
+                    java.util.UUID.randomUUID(), java.util.UUID.randomUUID()), i + 1));
+        }
+        observation.put("recentPublicCarrotPurchases", purchases.publicPurchases(city));
         var snapshot=new dev.zyzy.jev.village.LaborSnapshot(observation,workers,buyers,null,grants,surveys);
         var chiefWire=new java.util.concurrent.atomic.AtomicReference<byte[]>();var workerWire=new java.util.concurrent.atomic.AtomicReference<byte[]>();
         var server=com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1",0),0);
@@ -157,6 +173,23 @@ class EmeraldLaborChoicesChecks {
             int fullChiefBytes=chiefWire.get().length;
             assertTrue(fullChiefBytes<=32768);var outer=com.google.gson.JsonParser.parseString(new String(chiefWire.get(),java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
             var state=com.google.gson.JsonParser.parseString(outer.getAsJsonArray("messages").get(1).getAsJsonObject().get("content").getAsString()).getAsJsonObject();
+            var planning = outer.getAsJsonArray("messages").get(0).getAsJsonObject().get("content").getAsString();
+            assertTrue(planning.contains("foodAccess"));
+            assertTrue(planning.contains("positive bid"));
+            var access = state.getAsJsonObject("observation").getAsJsonObject("foodAccess");
+            assertEquals(64, access.get("activeFoodRequests").getAsInt());
+            assertEquals(128, access.get("uncoveredToday").getAsInt());
+            assertEquals(new com.google.gson.Gson().toJsonTree(recentAccess), access.get("recent"));
+            assertFalse(state.toString().contains(chief.toString()));
+            var publicPurchases = state.getAsJsonObject("observation").getAsJsonArray("recentPublicCarrotPurchases");
+            assertEquals(8, publicPurchases.size());
+            for (int i = 0; i < publicPurchases.size(); i++) {
+                var receipt = publicPurchases.get(i).getAsJsonObject();
+                assertEquals(Set.of("tick", "carrots", "emeralds"), receipt.keySet());
+                assertEquals(tick + i, receipt.get("tick").getAsLong());
+                assertEquals(64 - i, receipt.get("carrots").getAsInt());
+                assertEquals(128 - i, receipt.get("emeralds").getAsInt());
+            }
             var directAliases=com.google.gson.JsonParser.parseString("{OFFER:[f0,f1,f2,f3,f4,f5,f6,f7],OFFER_YIELD:[f0,f1,f2,f3,f4,f5,f6,f7]}");
             assertEquals(directAliases,state.get("capturedDirectLaborProposalAliases"));
             for(var name:java.util.List.of("recentUndeliveredProposals","unfinishedContracts")){
@@ -196,6 +229,41 @@ class EmeraldLaborChoicesChecks {
                 var sight=sightTable.getAsJsonObject("shared").deepCopy();var sightValues=sightTable.getAsJsonArray("rows").get(fieldIndex).getAsJsonArray();var sightColumns=sightTable.getAsJsonArray("columns");
                 for(int j=0;j<sightColumns.size();j++)sight.add(sightColumns.get(j).getAsString(),sightValues.get(j));decoded.add("fieldObservation",sight);
                 assertEquals(new com.google.gson.Gson().toJsonTree(noticeOptions.get(i)),decoded,"Every exact field, mode and wage range survives actual HTTP");
+            }
+            // A crowded village has distinct requests, grant IDs and outcomes. Repeated fixtures alone overstate compression.
+            var diverse = new java.util.LinkedHashMap<String,Object>(observation);
+            diverse.put("recentPublicRequests", java.util.stream.IntStream.range(0, 8).mapToObj(i -> java.util.Map.of(
+                    "id", java.util.UUID.randomUUID().toString(), "resident", residents.get(i).id(), "tick", tick + i,
+                    "kind", i%2 == 0 ? "ASK_PUBLIC" : "SEEK_WORK", "response", i%2 == 0 ? "GRANT_OFFER" : "UNOBSERVED",
+                    "responseTick", i%2 == 0 ? now - i : -1L)).toList());
+            diverse.put("recentPublicFoodGrants", java.util.stream.IntStream.range(0, 8).mapToObj(i -> java.util.Map.of(
+                    "id", java.util.UUID.randomUUID().toString(), "resident", residents.get(i).id(), "tick", tick + i,
+                    "carrots", 64 - i, "outcome", i%2 == 0 ? "DELIVERED" : "DECLINED", "operation", "GRANT")).toList());
+            diverse.put("recentFoodTrades", java.util.stream.IntStream.range(0, 8).mapToObj(i -> java.util.Map.of(
+                    "tick", tick + i, "carrots", 64 - i, "emeralds", 128 - i)).toList());
+            diverse.put("recentPublicQuoteResponses", java.util.stream.IntStream.range(0, 8).mapToObj(i -> java.util.Map.of(
+                    "tick", tick + i, "carrots", 64 - i, "emeralds", 128 - i, "termsOrigin", i%2 == 0 ? "BUYER_COUNTER" : "SELLER_QUOTE",
+                    "outcome", i%2 == 0 ? "NAVIGATION_UNAVAILABLE" : "TRAVEL_UNAVAILABLE")).toList());
+            diverse.put("recentCompletedContracts", java.util.stream.IntStream.range(0, 8).mapToObj(i -> java.util.Map.of(
+                    "resident", residents.get(i).id(), "wage", 64 - i, "grossHarvest", 64 - i, "seedCost", 1, "netDelivered", 63 - i,
+                    "seedSource", i%2 == 0 ? "HARVEST_YIELD" : "PRIVATE_SEED")).toList());
+            diverse.put("recentContractReplies", java.util.stream.IntStream.range(0, 8).mapToObj(i -> java.util.Map.of(
+                    "resident", residents.get(i).id(), "wage", 64 - i, "actuallyDelivered", 63 - i, "seedSource", i%2 == 0 ? "HARVEST_YIELD" : "PRIVATE_SEED",
+                    "stage", i%2 == 0 ? "PAID" : "CANCELLED", "outcome", i%2 == 0 ? "paid" : "delivery-expired")).toList());
+            var diverseSnapshot = new dev.zyzy.jev.village.LaborSnapshot(diverse,workers,buyers,null,grants,surveys);
+            System.out.println("diverse-labor-full-chief-preflight bytes=" + payloadBytes.invoke(null, diverseSnapshot));
+            assertEquals(dev.zyzy.jev.village.LaborAnswer.Action.WAIT, chiefClient.decideLabor(diverseSnapshot).get(5,java.util.concurrent.TimeUnit.SECONDS).action());
+            assertTrue(chiefWire.get().length <= 32768);
+            var denseWire = com.google.gson.JsonParser.parseString(new String(chiefWire.get(), java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
+            var dense = com.google.gson.JsonParser.parseString(denseWire.getAsJsonArray("messages").get(1).getAsJsonObject().get("content").getAsString()).getAsJsonObject();
+            for (var key : List.of("surveys", "buyers", "recipients", "workers")) {
+                assertEquals(state.getAsJsonArray(key), expandTable(dense.get(key)), key);
+            }
+            assertEquals(publicPurchases, expandTable(dense.getAsJsonObject("observation").get("recentPublicCarrotPurchases")));
+            for (var key : List.of("farmCandidates", "recentPublicRequests", "recentPublicFoodGrants", "recentPublicQuoteResponses",
+                    "recentCompletedContracts", "recentContractReplies")) {
+                assertEquals(new com.google.gson.Gson().toJsonTree(diverse.get(key)),
+                        expandTable(dense.getAsJsonObject("observation").get(key)), key);
             }
             var away=new java.util.LinkedHashMap<String,Object>(observation);away.remove("noticeOptions");away.remove("noticeAtPoint");
             var awayResults=new java.util.ArrayList<java.util.Map<String,Object>>();
@@ -389,6 +457,38 @@ class EmeraldLaborChoicesChecks {
             assertEquals(0,terms.get("privateCarrotNetChangeOnFullDeliveryExcludingMeals").getAsInt());assertEquals(1,terms.get("seedInputCarrots").getAsInt());
             assertEquals("unknown until actual harvest",terms.get("grossHarvest").getAsString());
         }finally{server.stop(0);}
+    }
+
+    private static com.google.gson.JsonArray expandTable(com.google.gson.JsonElement value) {
+        if (value.isJsonArray()) return value.getAsJsonArray();
+        var table = value.getAsJsonObject();
+        var columns = table.getAsJsonArray("columns");
+        var records = new com.google.gson.JsonArray();
+        for (var row : table.getAsJsonArray("rows")) {
+            var record = table.getAsJsonObject("shared").deepCopy();
+            for (int i = 0; i < columns.size(); i++)
+                record.add(columns.get(i).getAsString(), row.getAsJsonArray().get(i));
+            records.add(record);
+        }
+        return records;
+    }
+
+    void publicSaleRequiresBidCapacityButOneWageStillAllowsNegotiation() {
+        var buyer = new SimpleInventory(8);
+        var treasury = new SimpleInventory(27);
+        treasury.setStack(0, new ItemStack(Items.EMERALD, 23));
+        treasury.setStack(1, new ItemStack(Items.CARROT, 2));
+        assertFalse(EmeraldLaborChoices.canBid(buyer));
+        assertFalse(EmeraldLaborChoices.canBid(null));
+        assertFalse(EmeraldLaborChoices.canBid(treasury));
+        buyer.setStack(0, new ItemStack(Items.EMERALD, 1));
+        var original = image(buyer);
+        var stock = image(treasury);
+        assertTrue(EmeraldLaborChoices.canBid(buyer));
+        var options = EmeraldLaborChoices.saleOptions(buyer, treasury, 2, 2, 3, 1);
+        assertEquals(Set.of("BID_1", "COUNTER_QUANTITY", "WAIT", "DECLINE"), options.choices().keySet());
+        unchanged(buyer, original);
+        unchanged(treasury, stock);
     }
 
     void affordableCountersPreserveActualInventoryAndComponents() {

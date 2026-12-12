@@ -149,6 +149,9 @@ public abstract class VillagerEntityMixin implements dev.zyzy.jev.city.ResidentF
     }
     @Override public boolean jev$holdPublicContactNavigation(){return jev$villageController!=null&&jev$villageController.holdPublicContactNavigation();}
     @Override public boolean jev$personalFoodChoiceBusy(){return jev$villageController!=null&&jev$villageController.personalFoodChoiceBusy();}
+    @Override public String jev$personalFoodChoiceBlocker(){
+        return jev$villageController==null?null:jev$villageController.personalFoodChoiceBlocker();
+    }
     @Unique private VillagerController jev$villageController;
     @Unique private dev.zyzy.jev.city.ResidentFoodState jev$food = new dev.zyzy.jev.city.ResidentFoodState();
     @Override public dev.zyzy.jev.city.ResidentFoodState jev$foodState() { return jev$food; }
@@ -349,6 +352,9 @@ public abstract class VillagerEntityMixin implements dev.zyzy.jev.city.ResidentF
     }
     @Override public boolean jev$canGrantApproach(java.util.UUID cityId,java.util.UUID chiefId,net.minecraft.util.math.BlockPos barrel){
         return jev$villageController!=null&&jev$villageController.canGrantApproach(cityId,chiefId,barrel);
+    }
+    @Override public String jev$grantApproachBlocker(java.util.UUID cityId,java.util.UUID chiefId,net.minecraft.util.math.BlockPos barrel){
+        return jev$villageController==null?"controller-unavailable":jev$villageController.grantApproachBlocker(cityId,chiefId,barrel);
     }
     @Override public boolean jev$assignGrantApproach(java.util.UUID token,java.util.UUID cityId,java.util.UUID chiefId,net.minecraft.util.math.BlockPos barrel){
         return jev$villageController!=null&&jev$villageController.assignGrantApproach(token,cityId,chiefId,barrel);

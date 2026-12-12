@@ -13,6 +13,8 @@ public interface VillagerDebugAccess {
     default boolean jev$woodToolExecutorAvailable(){return false;}
     default java.util.Map<String,Object> jev$woodToolFacts(){return java.util.Map.of();}
     default boolean jev$personalFoodChoiceBusy(){return false;}
+    /** Operator only. Null means no pending personal choice. */
+    default String jev$personalFoodChoiceBlocker(){return jev$personalFoodChoiceBusy()?"choice-busy":null;}
     default String jev$foodPlanGoal() { return "UNPLANNED"; }
     default long jev$foodPlanRevision() { return 0; }
     dev.zyzy.jev.city.CityBreadBaking.Candidate jev$cityBakeCandidate(java.util.UUID cityId,java.util.UUID leader);
@@ -88,6 +90,10 @@ public interface VillagerDebugAccess {
     boolean jev$assignLaborStore(java.util.UUID contractId, java.util.UUID cityId, java.util.UUID leader,
                                 net.minecraft.util.math.BlockPos store, int exactLimit);
     default boolean jev$canGrantApproach(java.util.UUID cityId,java.util.UUID chiefId,net.minecraft.util.math.BlockPos barrel){return false;}
+    /** Operator only. Null means eligible at this instant, never consent or a route. */
+    default String jev$grantApproachBlocker(java.util.UUID cityId,java.util.UUID chiefId,net.minecraft.util.math.BlockPos barrel){
+        return jev$canGrantApproach(cityId,chiefId,barrel)?null:"controller-unavailable";
+    }
     default boolean jev$assignGrantApproach(java.util.UUID token,java.util.UUID cityId,java.util.UUID chiefId,net.minecraft.util.math.BlockPos barrel){return false;}
     boolean jev$canPurchaseApproach(java.util.UUID cityId, java.util.UUID chiefId, net.minecraft.util.math.BlockPos barrel);
     boolean jev$assignPurchaseApproach(java.util.UUID token, java.util.UUID cityId, java.util.UUID chiefId,
