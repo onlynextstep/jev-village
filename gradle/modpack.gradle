@@ -1,0 +1,75 @@
+// Keep Fabric API on its original CDN. The only bundled mod is our remapped, production JAR.
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
+import java.util.zip.ZipFile
+
+def fabricApi = '0.116.12+1.21.1'
+def apiFile = "fabric-api-${fabricApi}.jar"
+def packIndex = [
+    formatVersion: 1,
+    game: 'minecraft',
+    versionId: project.version.toString(),
+    name: 'Jev Village',
+    summary: 'A small village lab for observing work, hunger and trade.',
+    dependencies: [minecraft: project.minecraft_version, 'fabric-loader': project.loader_version],
+    files: [[
+        path: "mods/${apiFile}",
+        hashes: [
+            sha1: '90cd4212da24365fae24c0090234b053094b218b',
+            sha512: 'e2da98d9885b2d1c2d15b77bfdafa5df6c294cc96844ded739c8fd61a358fc69c4c391e3296534ea67806cb8ec8d250c0343c0b237c567d9740c586e6d67333a'
+        ],
+        env: [client: 'required', server: 'required'],
+        downloads: ["https://cdn.modrinth.com/data/P7dR8mSH/versions/Lwt6YYHL/${apiFile.replace('+', '%2B')}"],
+        fileSize: 2427037
+    ]]
+]
+def indexFile = layout.buildDirectory.file('generated/pack/modrinth.index.json')
+def generateIndex = tasks.register('generatePackIndex') {
+    inputs.property 'index', JsonOutput.toJson(packIndex)
+    inputs.property 'api', project.fabric_version
+    outputs.file indexFile
+    doLast {
+        if (project.fabric_version != fabricApi || project.minecraft_version != '1.21.1') {
+            throw new GradleException('Update the Fabric API URL, size and hashes in gradle/modpack.gradle.')
+        }
+        indexFile.get().asFile.setText(JsonOutput.prettyPrint(JsonOutput.toJson(packIndex)) + '\n', 'UTF-8')
+    }
+}
+def productionJar = tasks.named('remapJar').flatMap { it.archiveFile }
+def modpack = tasks.register('modpack', Zip) {
+    group = 'distribution'
+    description = 'Build an importable Modrinth pack with the production Jev Village mod.'
+    archiveBaseName.set('jev-village')
+    archiveExtension.set('mrpack')
+    destinationDirectory.set(layout.buildDirectory.dir('distributions'))
+    from(generateIndex)
+    from(productionJar) { into 'overrides/mods' }
+}
+tasks.named('assemble') { dependsOn modpack }
+tasks.register('verifyModpack') {
+    group = 'verification'
+    description = 'Check the distributed files, embedded lab and production JAR.'
+    dependsOn modpack
+    doLast {
+        def jar = productionJar.get().asFile
+        new ZipFile(jar).withCloseable { zip ->
+            ['fabric.mod.json', 'assets/jev_minecraft/icon.png', 'assets/jev_minecraft/lang/zh_cn.json',
+             'data/jev_lab/function/setup.mcfunction', 'data/jev_lab/function/site.mcfunction',
+             'dev/zyzy/jev/JevMinecraft.class',
+             "LICENSE_${project.archives_base_name}"].each { path ->
+                if (!zip.getEntry(path.toString())) throw new GradleException("Missing mod resource: $path")
+            }
+            def metadata = new JsonSlurper().parse(zip.getInputStream(zip.getEntry('fabric.mod.json')))
+            assert metadata.version == project.version
+        }
+        new ZipFile(modpack.get().archiveFile.get().asFile).withCloseable { zip ->
+            def bundled = "overrides/mods/${jar.name}".toString()
+            assert zip.entries().findAll { !it.directory }*.name.sort() == ['modrinth.index.json', bundled]
+            assert zip.getInputStream(zip.getEntry(bundled)).bytes == jar.bytes
+            def index = new JsonSlurper().parse(zip.getInputStream(zip.getEntry('modrinth.index.json')))
+            assert index.versionId == project.version && index.files.size() == 1
+            assert index.files[0].path == "mods/fabric-api-${project.fabric_version}.jar"
+        }
+    }
+}
+tasks.named('check') { dependsOn 'verifyModpack' }

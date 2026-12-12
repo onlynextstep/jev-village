@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "jev_minecraft",
+  "version": "${version}",
+  "name": "Jev Village",
+  "description": "Observe villagers at work, track hunger and explore voluntary jobs and trade. Local by default, with optional Jev and DeepSeek decisions.",
+  "authors": ["onlynextstep"],
+  "contact": {
+    "homepage": "https://github.com/onlynextstep/jev-village",
+    "issues": "https://github.com/onlynextstep/jev-village/issues",
+    "sources": "https://github.com/onlynextstep/jev-village"
+  },
+  "license": "MIT",
+  "icon": "assets/jev_minecraft/icon.png",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["dev.zyzy.jev.JevMinecraft"],
+    "client": ["dev.zyzy.jev.debug.JevDevelopmentClient", "dev.zyzy.jev.debug.JevHudClient"]
+  },
+  "mixins": ["jev_minecraft.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.19.3",
+    "minecraft": "1.21.1",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}

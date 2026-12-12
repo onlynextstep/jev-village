@@ -1,0 +1,39 @@
+name: Bug report · 问题反馈
+description: Report a reproducible problem with a world, a decision or the overlay.
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: "English / 中文均可。Redact credentials and identifiers. Report security issues privately."
+  - type: input
+    id: versions
+    attributes:
+      label: Minecraft, Loader, Fabric API and Jev Village versions
+      placeholder: "1.21.1 / 0.19.3 / 0.116.12 / 0.2.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Environment
+      options:
+        - Local · singleplayer
+        - Local · dedicated server
+        - Remote models · singleplayer
+        - Remote models · dedicated server
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to reproduce · 复现步骤
+      description: Include world type, other mods, commands and whether a fresh Brook lab reproduces it.
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: What happened and what did you expect? · 实际与预期
+      description: Include the smallest redacted error or screenshot that helps. No complete logs or saves.
+    validations:
+      required: true

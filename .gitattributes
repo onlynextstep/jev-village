@@ -1,0 +1,16 @@
+* text=auto
+*.java text eol=lf
+*.gradle text eol=lf
+*.md text eol=lf
+gradlew text eol=lf
+*.bat text eol=crlf
+*.jar binary
+*.mcfunction text eol=lf
+*.json text eol=lf
+*.yml text eol=lf
+*.png binary
+*.webp binary
+*.gif binary
+*.mcmeta text eol=lf
+*.properties text eol=lf
+LICENSE text eol=lf

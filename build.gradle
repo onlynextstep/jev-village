@@ -1,0 +1,127 @@
+plugins {
+    id 'fabric-loom' version '1.10.5'
+}
+
+version = project.mod_version
+group = project.maven_group
+base { archivesName = project.archives_base_name }
+
+repositories { mavenCentral() }
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    mappings "net.fabricmc:yarn:${project.yarn_mappings}:v2"
+    modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+    testImplementation platform('org.junit:junit-bom:5.11.4')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('fabric.mod.json') { expand version: project.version }
+    from('examples/village-lab') { include 'data/**' }
+}
+
+jar {
+    from('LICENSE') { rename { "LICENSE_${project.archives_base_name}" } }
+}
+
+tasks.withType(AbstractArchiveTask).configureEach {
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}
+
+java {
+    toolchain { languageVersion = JavaLanguageVersion.of(21) }
+    withSourcesJar()
+}
+tasks.withType(JavaCompile).configureEach {
+    options.release = 21
+    options.encoding = 'UTF-8'
+}
+test { useJUnitPlatform() }
+
+apply from: 'gradle/modpack.gradle'
+
+// Explicit one-request DeepSeek contract check. Ordinary build/test never spends API budget.
+tasks.register('liveDeepSeekChiefProbe', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'dev.zyzy.jev.village.ChiefLiveProbe'
+    doFirst {
+        if (!project.hasProperty('chiefEvidence')) throw new GradleException('Pass -PchiefEvidence=<new JSON file>')
+        args project.property('chiefEvidence')
+    }
+}
+
+// Explicit, opt-in contract experiment. Ordinary test/build never calls the service.
+tasks.register('liveJevProbe', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'dev.zyzy.jev.network.JevLiveProbe'
+    doFirst {
+        if (!project.hasProperty('jevEvidence')) throw new GradleException('Pass -PjevEvidence=<new JSON file>')
+        args project.property('jevEvidence')
+    }
+}
+
+// Run only after deterministic M3 game actions have passed their gate.
+tasks.register('liveJevM3Probe', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'dev.zyzy.jev.network.JevM3LiveProbe'
+    doFirst {
+        if (!project.hasProperty('jevEvidence')) throw new GradleException('Pass -PjevEvidence=<new JSON file>')
+        args project.property('jevEvidence')
+    }
+}
+
+// Explicit M4 experiment: four samples/run, shared persistent fixed-sample budget eight.
+tasks.register('liveJevM4Probe', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'dev.zyzy.jev.network.JevM4LiveProbe'
+    workingDir = project.projectDir
+    doFirst {
+        if (!project.hasProperty('jevEvidence')) throw new GradleException('Pass -PjevEvidence=<new JSON file>')
+        args project.property('jevEvidence')
+    }
+}
+
+// Explicit V1 villager contract experiment; ordinary build/test never spends API budget.
+tasks.register('liveJevVillagerProbe', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'dev.zyzy.jev.network.VillagerLiveProbe'
+    workingDir = project.projectDir
+    doFirst {
+        if (!project.hasProperty('jevEvidence')) throw new GradleException('Pass -PjevEvidence=<new JSON file>')
+        args project.property('jevEvidence')
+    }
+}
+
+// Explicit response diagnosis. Ordinary tests never contact the provider or load a game.
+tasks.register('liveJevRoutineResponseProbe', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'dev.zyzy.jev.network.JevRoutineResponseProbe'
+    doFirst {
+        if (!project.hasProperty('jevEvidence') || !project.hasProperty('jevSource'))
+            throw new GradleException('Pass -PjevEvidence=<new JSON file> and -PjevSource=<frozen source SHA>')
+        args project.property('jevEvidence'), project.property('jevSource')
+    }
+}
+
+// Explicit B1 villager routine experiment; ordinary build/test never spends API budget.
+tasks.register('liveJevVillagerRoutineProbe', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'dev.zyzy.jev.network.VillagerRoutineLiveProbe'
+    workingDir = project.projectDir
+    doFirst {
+        if (!project.hasProperty('jevEvidence')) throw new GradleException('Pass -PjevEvidence=<new JSON file>')
+        args project.property('jevEvidence')
+    }
+}
