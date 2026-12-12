@@ -170,8 +170,7 @@ public final class EmeraldLaborChoices {
         choices.put("DECLINE", "Reject this invitation; keep your goods and money.");
         if (reachable && jevRemaining >= 2) {
             var arrival = saleOptions(buyer, treasury, carrots, price, jevRemaining - 1, chiefRemaining).choices();
-            if (arrival.containsKey("BUY") || arrival.keySet().stream().anyMatch(key -> key.startsWith("BID_"))
-                    || arrival.containsKey("COUNTER_QUANTITY"))
+            if (executableSale(arrival))
                 choices.put("APPROACH", "Walk beside the public barrel to inspect the quoted " + carrots
                         + " carrots for " + price + " total Emeralds. This approves only walking, not the original price: choose whether to buy, negotiate, wait or decline after arrival; no purchase or payment yet.");
         }
@@ -211,6 +210,12 @@ public final class EmeraldLaborChoices {
         addPriceProposals(choices, bids, carrots);
         if (!lots.isEmpty()) choices.put("COUNTER_QUANTITY", "Propose a different batch, larger or smaller; choose quantity and affordable total next; the chief may refuse.");
         return new SaleOptions(choices, bids, lots);
+    }
+
+    /** WAIT and DECLINE alone are evidence of an unavailable trade, never a buyer's refusal. */
+    static boolean executableSale(Map<String,String> choices) {
+        return choices.containsKey("BUY") || choices.containsKey("APPROACH")
+                || choices.containsKey("COUNTER_QUANTITY") || choices.keySet().stream().anyMatch(k -> k.startsWith("BID_"));
     }
 
     /** Explicit feasible terms avoid an abstract choice followed by a second price choice. */

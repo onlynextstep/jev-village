@@ -23,7 +23,9 @@ class DeepSeekTreasuryPurchaseClientTest {
             var bytes=response.toString().getBytes(StandardCharsets.UTF_8);e.sendResponseHeaders(200,bytes.length);try(var out=e.getResponseBody()){out.write(bytes);}});http.start();
         try {
             UUID terms=UUID.randomUUID();var snapshot=new TreasuryPurchaseSnapshot(terms,"r7",64,128,100,
-                    Map.of("treasuryEmeralds",140,"earnedWagesOwed",12,"availableEmeralds",128,"reportedPendingMeals",3),true);
+                    Map.of("treasuryEmeralds",140,"earnedWagesOwed",12,"availableEmeralds",128,"reportedPendingMeals",3,
+                            "recentPublicPurchases",java.util.List.of(Map.of("tick",97,"carrots",2,"emeralds",1,
+                                    "seller","historic-seller","receipt","historic-trade"))),true);
             var client=new DeepSeekChiefClient(URI.create("http://127.0.0.1:"+http.getAddress().getPort()),"local");
             assertEquals(TreasuryPurchaseAnswer.Action.BUY,client.decideTreasuryPurchase(snapshot).get(3,TimeUnit.SECONDS).action());
             var messages=JsonParser.parseString(sent.get()).getAsJsonObject().getAsJsonArray("messages");
@@ -31,6 +33,10 @@ class DeepSeekTreasuryPurchaseClientTest {
             assertEquals(64,facts.get("carrots").getAsInt());assertEquals(128,facts.get("totalEmeralds").getAsInt());
             assertEquals(terms.toString(),facts.get("termsId").getAsString());
             assertTrue(messages.get(0).getAsJsonObject().get("content").getAsString().contains("TREASURY"));
+            assertFalse(facts.toString().contains("historic-"));
+            var receipt=facts.getAsJsonObject("fiscalFacts").getAsJsonArray("recentPublicPurchases").get(0).getAsJsonObject();
+            assertEquals(3,receipt.size());
+            assertEquals(97,receipt.get("tick").getAsInt());
             assertFalse(facts.has("sellerInventory"));assertFalse(facts.has("sellerHunger"));
             action.set("WAIT");assertEquals(TreasuryPurchaseAnswer.Action.WAIT,client.decideTreasuryPurchase(snapshot).get(3,TimeUnit.SECONDS).action());
             action.set("BUY");var unavailable=new TreasuryPurchaseSnapshot(terms,"r7",64,128,100,Map.of("availableEmeralds",127),false);

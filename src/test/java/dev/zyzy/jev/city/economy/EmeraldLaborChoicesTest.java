@@ -140,7 +140,11 @@ class EmeraldLaborChoicesChecks {
         observation.put("farmCandidateMeaning","Conditional two-leg proposals based on actual past local sight. Current resources unknown; recheck on arrival. Empty is not absent farmers or refusal.");
         var recentAccess = java.util.stream.IntStream.range(0, 4).mapToObj(i -> java.util.Map.of(
                 "resident", residents.get(i).id(), "askedAt", tick + i, "tick", now - i,
-                "stage", "FAILED", "result", "economy-grant-candidate-changed", "carrots", 64 - i, "price", 128 - i)).toList();
+                "stage", "FAILED", "result", "economy-grant-candidate-changed", "carrots", 64 - i, "price", 128 - i,
+                "mealTick", now-i)).toList();
+        observation.put("hasOwnMeal",java.util.stream.IntStream.range(0,24).boxed().collect(
+                java.util.stream.Collectors.toMap(i->"r0123456789abcd"+String.format("%02d",i),i->i%2==0)));
+        observation.put("lastFieldVisit",java.util.Map.of("purpose","public_farm_store_geometry","tick",now-1,"result","unavailable"));
         observation.put("foodAccess", java.util.Map.of("activeFoodRequests", 64, "deferredResidents", 8,
                 "publicMeals", 1728, "uncoveredToday", 128, "adultsPerDay", 128, "recent", recentAccess));
         var purchases = new EmeraldEconomyState();
@@ -259,6 +263,8 @@ class EmeraldLaborChoicesChecks {
             for (var key : List.of("surveys", "buyers", "recipients", "workers")) {
                 assertEquals(state.getAsJsonArray(key), expandTable(dense.get(key)), key);
             }
+            for(var key:List.of("foodAccess","lastFieldVisit","hasOwnMeal"))
+                assertEquals(new com.google.gson.Gson().toJsonTree(diverse.get(key)),dense.getAsJsonObject("observation").get(key));
             assertEquals(publicPurchases, expandTable(dense.getAsJsonObject("observation").get("recentPublicCarrotPurchases")));
             for (var key : List.of("farmCandidates", "recentPublicRequests", "recentPublicFoodGrants", "recentPublicQuoteResponses",
                     "recentCompletedContracts", "recentContractReplies")) {

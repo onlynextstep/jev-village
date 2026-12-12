@@ -127,7 +127,9 @@ public final class DeepSeekChiefClient {
                 +"Allowed action: "+(snapshot.buyAvailable()?"BUY, DECLINE, WAIT":"DECLINE, WAIT")
                 +". BUY agrees only to this exact termsId, batch and total. DECLINE/WAIT move nothing. Later public sale, grant or production needs separate decisions. "
                 +"Return JSON {action:allowed action,reason:short text}; no extra fields; reason <=120 characters.");
-        messages.add(system);var user=new JsonObject();user.addProperty("role","user");user.addProperty("content",RESIDENT_JSON.toJson(snapshot));messages.add(user);root.add("messages",messages);
+        var payload=RESIDENT_JSON.toJsonTree(snapshot).getAsJsonObject();
+        projectPublicPurchases(payload.getAsJsonObject("fiscalFacts"),"recentPublicPurchases");
+        messages.add(system);var user=new JsonObject();user.addProperty("role","user");user.addProperty("content",payload.toString());messages.add(user);root.add("messages",messages);
         String body=RESIDENT_JSON.toJson(root);if(body.getBytes(StandardCharsets.UTF_8).length>32768)throw new IllegalArgumentException("chief-treasury-purchase-payload-oversized");return body;
     }
     static TreasuryPurchaseAnswer parseTreasuryPurchase(String body,TreasuryPurchaseSnapshot snapshot) {
@@ -234,17 +236,17 @@ public final class DeepSeekChiefClient {
                 + "SELL bN: offer 1..maxCarrots for 1..128 Emeralds total to treasury. A listed buyer had capacity for a positive bid, not necessarily your price. Compare a single meal and smaller batches to actual wage receipts and prior offers. Buyer may counter, decline or wait. "
                 + "GRANT gN: offer 1..maxCarrots with no Emerald payment or debt. Transfers require separate resident consent, including travel when needed. "
                 + "SURVEY iN: visit only. public_farm and public_farm_store_geometry give registered sites at captureTick or predicted distance/path/ray geometry, not actual sight, stocks, yields or authority. "
-                + "Use resident.id across rounds; fN/bN/gN only this turn. self is you. Compare your pending meal with others. Private food is unallocated to others. One carrot feeds one adult. Consider today's accessible portions and next harvest after seed costs. "
+                + "Use resident.id across rounds; fN/bN/gN only this turn. self is you. Compare your pending meal with others. Private food is unallocated to others. hasOwnMeal by resident id counts any visible edible portion after seed and cargo reserves. Absent means unknown. Zero carrots alone does not imply hunger. Consider today's accessible portions and next harvest after seed costs. "
                 + "Requests ask for terms. PLANNED, wages, travel and accepted offers do not feed anyone. Only settlement moves money or food. recentPublicCarrotPurchases are treasury purchases from residents. *_UNAVAILABLE is failure, not refusal. TRAVEL_WAIT/DECLINE are travel choices. Missing facts are unknown. "
                 + "Hunger damage after 24000 pending eligible ticks then 1HP each 1200. Peaceful none, easy floor10, normal floor1, hard lethal. Eating resets hunger and heals up to 2. "
                 + "Choose freely, including WAIT. Reason: one line <=120 characters. No commands, coordinates or invented resources.");
         var observation=RESIDENT_JSON.toJsonTree(snapshot.observation()).getAsJsonObject();
-        projectPublicPurchases(observation);
+        projectPublicPurchases(observation,"recentPublicCarrotPurchases");
         if(compactLaborHistory(observation) || hasNoticeContext(snapshot))
             system.addProperty("content",system.get("content").getAsString()
                     + " Table rows follow columns and inherit shared fields.");
         if(observation.has("foodAccess"))system.addProperty("content",system.get("content").getAsString()
-                + " foodAccess tracks recent outcomes by resident. Compare unresolved inquiries with actual wages, deliveries and meals. deferredResidents are temporarily busy. uncoveredToday is a visible shortfall, not a forecast. Respect refusals. Consider why a quote or grant failed before choosing fresh terms. ATE alone does not identify the source.");
+                + " foodAccess tracks recent outcomes by resident. Compare unresolved inquiries with actual wages, deliveries and meals. deferredResidents are temporarily busy. uncoveredToday is a visible shortfall, not a forecast. Respect refusals. Consider why a quote or grant failed before choosing fresh terms. mealTick is separate (-1 unknown). A meal does not identify the food source.");
         if(observation.has("recentUndeliveredProposals"))system.addProperty("content",system.get("content").getAsString()
                 + " NOT_DELIVERED means terms never reached the worker, not a worker refusal, job or payment. localResultId is local history only.");
         if(hasNoticeContext(snapshot))system.addProperty("content",system.get("content").getAsString()
@@ -349,8 +351,8 @@ public final class DeepSeekChiefClient {
     }
 
     /** Only the actual public exchange informs planning. Identity and provider receipts stay local. */
-    private static void projectPublicPurchases(JsonObject observation) {
-        var rows = observation.get("recentPublicCarrotPurchases");
+    private static void projectPublicPurchases(JsonObject observation,String field) {
+        var rows = observation.get(field);
         if (rows == null || !rows.isJsonArray()) return;
         var receipts = new JsonArray();
         for (var row : rows.getAsJsonArray()) {
@@ -359,7 +361,7 @@ public final class DeepSeekChiefClient {
                 receipt.add(key, row.getAsJsonObject().get(key));
             receipts.add(receipt);
         }
-        observation.add("recentPublicCarrotPurchases", receipts);
+        observation.add(field, receipts);
     }
 
     private static boolean hasNoticeContext(LaborSnapshot snapshot){

@@ -61,24 +61,38 @@ public final class EmeraldTreasuryPurchaseService {
                 ||city==null||!city.id().equals(wallet.cityId())||city.leader()==null||labor==null||!labor.enabled(city.id())||labor.cityBusy(city.id())
                 ||treasury==null||treasury.kind()!=Kind.TREASURY||!treasury.ownerId().equals(city.id())||!VillageChiefService.get(world.getServer()).remoteMode()
                 ||!(world.getEntity(wallet.ownerId()) instanceof VillagerEntity seller)||!(world.getEntity(city.leader()) instanceof VillagerEntity chief)
-                ||!CityFoodScope.authorized(world,city.id(),chief.getUuid(),seller,treasury.barrelPos(),null)
-                ||!free(world,seller)||!free(world,chief)||!EmeraldLaborService.canObserveTreasury(world,chief,treasury)
-                ||seller.getPos().squaredDistanceTo(Vec3d.ofCenter(treasury.barrelPos()))>16||chief.squaredDistanceTo(seller)>24*24
-                ||!CityFoodScope.visibleResident(world,chief,seller)||!CityFoodScope.visibleResident(world,seller,chief)||!CityFoodScope.visible(world,seller,treasury.barrelPos())
-                ||!world.getWorldBorder().contains(seller.getBlockPos())||!world.getWorldBorder().contains(chief.getBlockPos())||!world.getWorldBorder().contains(treasury.barrelPos()))
+                ||!CityFoodScope.authorized(world,city.id(),chief.getUuid(),seller,treasury.barrelPos(),null))
             throw new IllegalStateException("economy-public-purchase-unavailable");
+        requireAvailable(world,seller,"seller");
+        requireAvailable(world,chief,"chief");
+        if(!EmeraldLaborService.canObserveTreasury(world,chief,treasury))
+            throw new IllegalStateException("economy-public-purchase-treasury-sight");
+        if(seller.getPos().squaredDistanceTo(Vec3d.ofCenter(treasury.barrelPos()))>16||chief.squaredDistanceTo(seller)>24*24)
+            throw new IllegalStateException("economy-public-purchase-range");
+        if(!CityFoodScope.visibleResident(world,chief,seller)||!CityFoodScope.visibleResident(world,seller,chief)||!CityFoodScope.visible(world,seller,treasury.barrelPos()))
+            throw new IllegalStateException("economy-public-purchase-sight");
+        if(!world.getWorldBorder().contains(seller.getBlockPos())||!world.getWorldBorder().contains(chief.getBlockPos())||!world.getWorldBorder().contains(treasury.barrelPos()))
+            throw new IllegalStateException("economy-public-purchase-border");
         var personal=EmeraldAccountService.paymentInventory(world,wallet);EmeraldAccountService.paymentInventory(world,treasury);
         if(personal.size()!=8||EmeraldLaborState.publicCargo(world,city.id(),seller.getUuid())!=0)throw new IllegalStateException("economy-public-purchase-private-obligation");
         long owed=labor.contracts().stream().filter(c->c.city().equals(city.id())&&c.stage()==EmeraldLaborState.Stage.OWED).mapToLong(EmeraldLaborState.Contract::wage).sum();
         return new Opportunity(city.id(),cities.knowledgeEpoch(city.id()),wallet,treasury,seller,chief,owed);
     }
-    private static boolean free(ServerWorld world,VillagerEntity resident){
-        return CityFoodScope.leaderAvailable(resident)&&resident.getWorld()==world&&world.getEntity(resident.getUuid())==resident
-                &&EmeraldLaborService.treasuryPurchaseChoiceAvailable(world,resident.getUuid())&&!EmeraldEnterpriseProduction.busy(world,resident.getUuid())
-                &&!EmeraldSavingsService.actorConversationBusy(world,resident.getUuid())&&((VillagerDebugAccess)resident).jev$canConsiderEnterprise()
-                &&!((VillagerDebugAccess)resident).jev$personalFoodChoiceBusy()&&!((VillagerDebugAccess)resident).jev$publicContactBusy()
-                &&!((VillagerDebugAccess)resident).jev$chiefSurveyActive()&&resident.getNavigation().isIdle()
-                &&!resident.getBrain().hasMemoryModule(MemoryModuleType.WALK_TARGET);
+    private static void requireAvailable(ServerWorld world,VillagerEntity resident,String role){
+        var access=(VillagerDebugAccess)resident;
+        String guard;
+        if(!CityFoodScope.leaderAvailable(resident)||resident.getWorld()!=world||world.getEntity(resident.getUuid())!=resident)guard="unavailable";
+        else if(!EmeraldLaborService.treasuryPurchaseChoiceAvailable(world,resident.getUuid())
+                ||EmeraldEnterpriseProduction.busy(world,resident.getUuid())
+                ||EmeraldSavingsService.actorConversationBusy(world,resident.getUuid()))guard="committed";
+        else if(access.jev$personalFoodChoiceBusy())guard="food-choice";
+        else if(access.jev$publicContactBusy())guard="public-contact";
+        else if(access.jev$chiefSurveyActive())guard="survey";
+        else if(!access.jev$canConsiderEnterprise())guard="activity";
+        else if(!resident.getNavigation().isIdle())guard="navigating";
+        else if(resident.getBrain().hasMemoryModule(MemoryModuleType.WALK_TARGET))guard="walk-target";
+        else return;
+        throw new IllegalStateException("economy-public-purchase-"+role+"-"+guard);
     }
     private static boolean within(long then,long now,long started,long nanos,long ticks,long seconds){return now>=then&&now-then<=ticks&&nanos>=started&&nanos-started<=TimeUnit.SECONDS.toNanos(seconds);}
     private void validate(ServerWorld world,Pending p){
@@ -94,10 +108,16 @@ public final class EmeraldTreasuryPurchaseService {
         p.sellerRequest=EmeraldDecisionService.request(world,sellerObservation(world,p),p.choices,EmeraldTreasuryPurchaseChoices.instructions(p.stage.name()),()->{try{if(pending!=p)return false;validate(world,p);return true;}catch(RuntimeException invalid){return false;}});
         if(p.sellerRequest!=null){p.requestTick=world.getTime();p.sellerRequests.add(p.sellerRequest.id());event(world,p,"SELLER_REQUESTED",p.stage.name(),null);}
     }
+    static Integer ownMealCount(Inventory carried,boolean farmer) {
+        // capture excludes all public cargo before this observation.
+        var portions=CityFoodItems.consumable(carried,farmer?1:0,0);
+        return portions==null?null:portions.total();
+    }
     private static Map<String,Object> sellerObservation(ServerWorld world,Pending p){
         var source=p.source;var carried=EmeraldAccountService.paymentInventory(world,source.wallet());var food=((ResidentFoodAccess)source.seller()).jev$foodState();
         var obs=new LinkedHashMap<String,Object>();obs.put("schema","public-treasury-carrot-purchase-v1");obs.put("role","PERSONAL_SELLER_TO_TREASURY");obs.put("phase",p.stage.name());
-        obs.put("termsId",p.terms.toString());obs.put("ordinaryDisposableCarrots",p.available);obs.put("ownFoodPortions",ResidentFoodState.carrots(carried));
+        obs.put("termsId",p.terms.toString());obs.put("ordinaryDisposableCarrots",p.available);obs.put("ownFoodPortions",
+                ownMealCount(carried,source.seller().getVillagerData().getProfession()==net.minecraft.village.VillagerProfession.FARMER));
         obs.put("ownEmeralds",EmeraldAccountService.countEmeralds(carried).emeraldCount());obs.put("ownCashFlow",EmeraldPersonalCashFlow.observe(world,source.wallet(),source.seller().getUuid()));
         var hunger=ResidentHungerObservation.capture(world,source.seller());obs.put("hunger",hunger==null?null:hunger.facts());obs.put("pendingMeal",food.pending());obs.put("healthHp",source.seller().getHealth());
         obs.put("buyer",Map.of("role","TREASURY","chief",source.chief().getUuid().toString(),"cash","unknown","futurePurchase","unknown"));

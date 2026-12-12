@@ -46,6 +46,18 @@ public final class EmeraldLaborService {
         private record Key(AssetKind kind,BlockPos site) { }
         private final UUID chief;private final long epoch;private final String scope;
         private final Map<Key,AssetObservation> seen=new HashMap<>();
+        // One outcome, tied to this incumbent and charter scope. A visit grants no remote sight.
+        private long visitTick=-1;
+        private String visitPurpose,visitResult;
+        void fieldVisit(long tick,String purpose,String result) {
+            visitTick=tick;
+            visitPurpose=purpose;
+            visitResult=result;
+        }
+        Map<String,Object> recentFieldVisit(long now){
+            if(visitTick<0||now<visitTick||now-visitTick>=ResidentFoodState.DAY_TICKS)return Map.of();
+            return Map.of("tick",visitTick,"purpose",visitPurpose,"result",visitResult);
+        }
         private long lastSample=-1,revision,consumed,earlyAt=Long.MAX_VALUE;private int cursor;
         LiveObservation(UUID chief,long epoch,String scope){this.chief=chief;this.epoch=epoch;this.scope=scope;}
         boolean matches(UUID chief,long epoch,String scope){return this.chief.equals(chief)&&this.epoch==epoch&&this.scope.equals(scope);}
@@ -178,7 +190,7 @@ public final class EmeraldLaborService {
     }
     private record ChiefPending(ServerWorld world,long epoch,UUID city, VillagerEntity chief, Account treasury, List<Farm> farms,
             List<VillagerEntity> buyers,List<VillagerEntity> recipients, long tick, long started, List<ItemStack> stock,
-            CompletableFuture<LaborAnswer> answer,List<UUID> publicRequests,List<CityChiefSurvey.Target> surveys,boolean stockObserved,NoticeCapture notices) { }
+            CompletableFuture<LaborAnswer> answer,List<PublicRequest> publicRequests,List<CityChiefSurvey.Target> surveys,boolean stockObserved,NoticeCapture notices) { }
     private static final class SurveyPending {
         final UUID token;final ServerWorld world;final UUID city;final VillagerEntity chief;final long epoch;
         final CityChiefSurvey.Target target;final long until;boolean movementRecorded;
@@ -200,7 +212,7 @@ public final class EmeraldLaborService {
         final int originalCarrots, originalPrice;
         int carrots, price, wage;
         Step step = Step.REPLY;
-        boolean navigationProbe, interactionProbe, counterAgreed, remoteCounter, travelUnavailableReported;
+        boolean navigationProbe, interactionProbe, bidPublished, counterAgreed, remoteCounter, travelUnavailableReported;
         long tick, started;
         UUID decisionRequestId, foodRequest;
         Map<String,String> options = Map.of(), bids = Map.of(), lots = Map.of();
@@ -814,7 +826,7 @@ public final class EmeraldLaborService {
             var obs = new LinkedHashMap<String,Object>(); obs.put("schema",SCHEMA);obs.put("candidateWindow",LaborSnapshot.CANDIDATE_WINDOW_MEANING);
             obs.put("surveyWindow",surveyCapture==null?null:surveyCapture.window().publicView());
             obs.put("recentPublicRequests",recentRequests.stream().map(PublicRequest::publicView).toList());
-            obs.put("publicRequestMeaning","Voluntary requests to hear terms only; not consent, jobs, stock, priority, or permission. Legacy PLANNED is not service. QUOTED and GRANT_OFFER require separate agreement. TRADED and GRANTED are deliveries. ATE is a subsequent meal with unknown food origin.");
+            obs.put("publicRequestMeaning","Voluntary requests to hear terms only; not consent, jobs, stock, priority, or permission. Legacy PLANNED is not service. QUOTED and GRANT_OFFER require separate agreement. TRADED and GRANTED are deliveries. mealTick records a separate meal of unknown origin when observed.");
             obs.put("stockObserved",stockObserved);obs.put("treasuryEmeralds",stockObserved?cash:null); obs.put("publicCarrots",stockObserved?carrots:null); obs.put("registeredLivingResidents",city.living());
             obs.put("earnedWagesOwed",owed);
             obs.put("lastObservedTreasury",funding==null?null:funding.view(world.getTime()));
@@ -831,6 +843,8 @@ public final class EmeraldLaborService {
             var demand=stockObserved?CityFoodObservation.capture(world,city,chief):null;
             var foodAccess=state.foodAccess(city.id(),world.getTime(),deferredResidents,demand);
             obs.put("foodAccess",foodAccess);
+            var previousVisit=live.recentFieldVisit(world.getTime());
+            if(!previousVisit.isEmpty())obs.put("lastFieldVisit",previousVisit);
             if(stockObserved){
             var reports=new LinkedHashMap<String,Object>();
             reports.put("complete",demand.complete());reports.put("adultResidents",demand.adultResidents());
@@ -885,14 +899,26 @@ public final class EmeraldLaborService {
                         visibleResident(world,city,chief,buyer)));
             }
             obs.put("recentPublicCarrotPurchases",EmeraldEconomyState.get(world).publicPurchases(city.id()));
+            var visibleMeals=new LinkedHashMap<String,Boolean>();
+            var people=new LinkedHashSet<VillagerEntity>();
+            for(var farm:farms)people.add(farm.worker());
+            people.addAll(buyers);
+            people.addAll(recipients);
+            for(var person:people){
+                var food=CityFoodObservation.visibleFoodPortions(world,city,chief,person);
+                if(food!=null)visibleMeals.put(CityFoodWorkFeedback.residentAlias(city.id(),person.getUuid()),
+                        food.consumableFoodPortions()>0);
+            }
+            obs.put("hasOwnMeal",Collections.unmodifiableMap(visibleMeals));
             var snapshot = new LaborSnapshot(Collections.unmodifiableMap(obs),
                     java.util.stream.IntStream.range(0,farms.size()).mapToObj(i->new LaborSnapshot.Candidate("f"+i,wageLimit,
                             visibleResident(world,city,chief,farms.get(i).worker()),farms.get(i).privateCrop()!=null,farms.get(i).yieldCrop()!=null,candidateTerms(world,farms.get(i)))).toList(),
                     buyerCandidates,null,java.util.stream.IntStream.range(0,recipients.size())
                             .mapToObj(i->new LaborSnapshot.GrantCandidate("g"+i,grantLimits.get(i),visibleResident(world,city,chief,recipients.get(i)),recipients.get(i)==chief)).toList(),surveys.stream().map(CityChiefSurvey.Target::observation).toList());
             var answer = chiefService.requestLabor(snapshot); if (answer == null) return;
-            var reviewedRequests=recentRequests.stream().map(PublicRequest::id).toList();
-            chiefPending = new ChiefPending(world,cities.knowledgeEpoch(city.id()),city.id(),chief,treasury,List.copyOf(farms),List.copyOf(buyers),List.copyOf(recipients),world.getTime(),System.nanoTime(),stockObserved?image(stock):null,answer,reviewedRequests,List.copyOf(surveys),stockObserved,noticeCapture);
+            var displayed=state.capturedPage(city.id(),recentRequests,world.getTime());
+            var reviewedRequests=displayed.stream().map(PublicRequest::id).toList();
+            chiefPending = new ChiefPending(world,cities.knowledgeEpoch(city.id()),city.id(),chief,treasury,List.copyOf(farms),List.copyOf(buyers),List.copyOf(recipients),world.getTime(),System.nanoTime(),stockObserved?image(stock):null,answer,displayed,List.copyOf(surveys),stockObserved,noticeCapture);
             surveyAccess.jev$commitChiefSurveyCapture(surveyCapture,false);
             state.candidateWindowReserved(city.id(),orderedOwners);
             unobservedRequests.removeAll(reviewedRequests);
@@ -961,9 +987,8 @@ public final class EmeraldLaborService {
     }
     // Preserve the exact request ID that existed at proposal capture. A newer request never
     // inherits an earlier sale, even if made by the same person before the reply arrived.
-    private static UUID capturedAsk(ServerWorld world,ChiefPending p,VillagerEntity person){
-        var request=EmeraldLaborState.get(world).foodRequest(p.city(),person.getUuid(),p.tick());
-        return request!=null&&request.open()?request.id():null;
+    private static UUID capturedAsk(ChiefPending p,VillagerEntity person){
+        return EmeraldLaborState.capturedAsk(p.publicRequests(),person.getUuid(),p.tick());
     }
 
     private void pollChief(ServerWorld world) {
@@ -1003,7 +1028,7 @@ public final class EmeraldLaborService {
                     || System.nanoTime()-p.started()>TimeUnit.SECONDS.toNanos(10))
                 throw new IllegalStateException("economy-chief-observation-expired");
             event(Map.of("stage","chief-answer","action",a.action().name(),"reason",a.reason(),"model",a.model(),"wage",a.wage(),"carrots",a.carrots(),"price",a.price()));
-            EmeraldLaborState.get(world).observedRequests(p.publicRequests(),a.action()==LaborAnswer.Action.WAIT?"WAIT":"PLANNED",world.getTime());
+            EmeraldLaborState.get(world).observedRequests(p.publicRequests().stream().map(PublicRequest::id).toList(),a.action()==LaborAnswer.Action.WAIT?"WAIT":"PLANNED",world.getTime());
             if (a.action() == LaborAnswer.Action.WAIT) return;
             if(a.action()==LaborAnswer.Action.PUBLISH_JOB||a.action()==LaborAnswer.Action.REPLACE||a.action()==LaborAnswer.Action.KEEP||a.action()==LaborAnswer.Action.WITHDRAW){
                 selectedNoticeAction=a.action();
@@ -1012,8 +1037,10 @@ public final class EmeraldLaborService {
             if(a.action()==LaborAnswer.Action.SURVEY){
                 if(surveyPending!=null)throw new IllegalStateException("economy-chief-survey-busy");
                 var target=p.surveys().get(a.workerIndex());var token=UUID.randomUUID();
-                if(!((VillagerDebugAccess)p.chief()).jev$assignChiefSurvey(p.city(),target,token))
+                if(!((VillagerDebugAccess)p.chief()).jev$assignChiefSurvey(p.city(),target,token)){
+                    visitResult(world,p.city(),p.chief(),p.epoch(),target.purpose(),"unavailable");
                     throw new IllegalStateException("economy-chief-survey-unavailable");
+                }
                 surveyPending=new SurveyPending(p,token,target);surveyEvent(surveyPending,"accepted");return;
             }
             boolean laborOffer=a.action()==LaborAnswer.Action.OFFER||a.action()==LaborAnswer.Action.OFFER_YIELD;
@@ -1029,7 +1056,7 @@ public final class EmeraldLaborService {
                         observedTreasuryInventory(world,p.chief(),p.treasury()),64))foodGuard="grant-capacity";
                 if(foodGuard!=null)throw new IllegalStateException("economy-grant-candidate-changed");
                 grantPending=new GrantPending(world,p.city(),p.chief(),recipient,p.treasury(),wallet,a.carrots());
-                grantPending.foodRequest=capturedAsk(world,p,recipient);
+                grantPending.foodRequest=capturedAsk(p,recipient);
                 event(Map.of("stage","grant-proposal","proposal",grantPending.id.toString(),"recipient",CityFoodWorkFeedback.residentAlias(p.city(),recipient.getUuid()),"carrots",a.carrots(),"decisionProvider","deepseek","economicReceipt",false));
                 try { submitGrant(world,grantPending); }
                 catch(RuntimeException failed){lastError=safe(failed);finishGrant(world,grantPending,"CANCELLED",lastError);}
@@ -1072,8 +1099,12 @@ public final class EmeraldLaborService {
                     workerPending=null;
                 }
                 var state=EmeraldLaborState.get(world);
-                state.foodOutcome(capturedAsk(world,p,foodTarget),p.city(),foodTarget.getUuid(),world.getTime(),
-                        "FAILED",foodQuantity,foodPrice,"candidate-unavailable");
+                state.foodOutcome(capturedAsk(p,foodTarget),p.city(),foodTarget.getUuid(),world.getTime(),
+                        "FAILED",foodQuantity,foodPrice,switch(lastError){
+                            case "economy-sale-travel-unavailable" -> "travel-unavailable";
+                            case "economy-sale-no-executable-terms" -> "terms-unavailable";
+                            default -> "candidate-unavailable";
+                        });
                 state.reviewFood(p.city(),world.getTime(),FoodTrigger.UNAVAILABLE);
                 event(Map.of("stage","food-proposal-unavailable","action",foodPrice>0?"SELL":"GRANT",
                         "actor",foodTarget.getUuid().toString(),"guard",foodGuard==null?lastError:foodGuard,
@@ -1103,11 +1134,20 @@ public final class EmeraldLaborService {
         event(Map.of("stage","chief-survey","token",p.token.toString(),"city",p.city.toString(),"result",result,
                 "purpose",p.target.purpose(),"diagnostic",diagnostic,"decisionProvider","deepseek","economicReceipt",false));
     }
+    private void visitResult(ServerWorld world,UUID city,VillagerEntity chief,long epoch,String purpose,String result) {
+        var live=liveObservations.get(city);
+        if(closed||live==null||live.epoch!=epoch||!live.chief.equals(chief.getUuid()))return;
+        var state=EmeraldLaborState.lookup(world);
+        if(state==null||!state.enabled(city))return;
+        live.fieldVisit(world.getTime(),purpose,result);
+        state.reviewFood(city,world.getTime(),"arrived".equals(result)?FoodTrigger.ARRIVED:FoodTrigger.OUTSTANDING);
+    }
     private void finishSurvey(String reason){
         var p=surveyPending;if(p==null)return;
         ((VillagerDebugAccess)p.chief).jev$cancelChiefSurvey(p.token,reason);
         surveyPending=null;
         surveyEvent(p,"cancelled",reason);
+        if("unavailable".equals(reason))visitResult(p.world,p.city,p.chief,p.epoch,p.target.purpose(),"unavailable");
     }
     private void pollSurvey(){
         var p=surveyPending;if(p==null)return;var world=p.world;
@@ -1127,10 +1167,10 @@ public final class EmeraldLaborService {
         if(!p.movementRecorded&&completed.moved()){p.movementRecorded=true;surveyEvent(p,"moving");}
         surveyPending=null;
         surveyEvent(p,completed.result().equals("arrived")?"arrived":completed.result().equals("timeout")?"timeout":"cancelled",completed.result());
-        if(completed.result().equals("arrived")){
-            var state=EmeraldLaborState.get(world);
-            state.defer(p.city,Math.min(state.next(p.city),Math.addExact(world.getTime(),20)));
-        }
+        visitResult(world,p.city,p.chief,p.epoch,p.target.purpose(),switch(completed.result()){
+            case "arrived","timeout" -> completed.result();
+            default -> "cancelled";
+        });
     }
     private void requestWorker(ServerWorld world, ChiefPending chief, VillagerEntity worker, Account wallet,
             UUID contract, int carrots, int price, int wage,LaborEvidence evidence) {
@@ -1138,7 +1178,7 @@ public final class EmeraldLaborService {
         var p=new WorkerPending(chief.city(),chief.chief(),worker,chief.treasury(),wallet,contract,carrots,price,wage,
                 world.getTime(),image(EmeraldAccountService.paymentInventory(world,wallet)),
                 contract==null?image(observedTreasuryInventory(world,chief.chief(),chief.treasury())):null,evidence);
-        if(contract==null)p.foodRequest=capturedAsk(world,chief,worker);
+        if(contract==null)p.foodRequest=capturedAsk(chief,worker);
         workerPending=p;
         if(contract==null&&worker.getPos().squaredDistanceTo(Vec3d.ofCenter(chief.treasury().barrelPos()))>16)p.step=Step.TRAVEL_CHOICE;
         submitWorker(world,p);
@@ -1223,6 +1263,8 @@ public final class EmeraldLaborService {
             p.bids=EmeraldLaborChoices.saleBids(carried,stock,p.carrots,p.originalPrice,p.carrots!=p.originalCarrots);
             choices.putAll(p.bids);instruction="Choose the exact total integer Emerald price for the proposed batch. The chief may refuse. For a remote counteroffer, acceptance only fixes these terms: you still independently choose walking and a fresh purchase on arrival; no remote payment. A near-market bid consents to this exact trade if the chief accepts. Amounts shown are executable limits, not recommended prices. Consider needs, food, remaining cash, income/expense and actual prior trades. WAIT cancels without moving goods or money.";
         }
+        if(p.contract==null&&(p.step==Step.TRAVEL_CHOICE||p.step==Step.REPLY)&&!EmeraldLaborChoices.executableSale(choices))
+            throw new IllegalStateException(p.travelUnavailableReported?"economy-sale-travel-unavailable":"economy-sale-no-executable-terms");
         if(choices.isEmpty())throw new IllegalStateException("economy-counter-unavailable");
         choices.putIfAbsent("WAIT","Cancel this negotiation without moving goods or money.");
         var request=EmeraldDecisionService.request(world,ownObservation(world,p),Collections.unmodifiableMap(choices),instruction);
@@ -1295,7 +1337,8 @@ public final class EmeraldLaborService {
         } catch(RuntimeException invalid) {failProposal(world,p,invalid);workerPending=null;}
     }
     private void publishCounter(ServerWorld world, WorkerPending p) {
-        event(Map.of("stage","counter-proposed","kind",p.contract!=null?"WAGE":"SALE","wage",p.wage,"carrots",p.carrots,"price",p.price));
+        var counter=Map.<String,Object>of("stage","counter-proposed","kind",p.contract!=null?"WAGE":"SALE","wage",p.wage,"carrots",p.carrots,"price",p.price);
+        if(p.contract==null){p.bidPublished=true;purchaseEvent(p,counter);}else event(counter);
         if(p.contract==null)EmeraldEconomyState.get(world).recordFeedback(p.city,world.getTime(),p.carrots,p.price,"COUNTER");
         reviewPending=new ReviewPending(p,new LaborSnapshot.Review(p.contract!=null?LaborSnapshot.Kind.WAGE:LaborSnapshot.Kind.SALE,p.wage,p.carrots,p.price,p.contract==null?SeedSource.PRIVATE_SEED:EmeraldLaborState.get(world).contract(p.contract).seedSource()));
         workerPending=null;
@@ -1318,8 +1361,16 @@ public final class EmeraldLaborService {
                 obs.put("originalCarrots",p.originalCarrots);obs.put("originalPrice",p.originalPrice);
                 obs.put("recentCompletedContracts",EmeraldLaborState.get(world).contracts().stream().filter(c->c.city().equals(p.city)&&c.stage()==Stage.PAID)
                         .skip(Math.max(0,EmeraldLaborState.get(world).contracts().stream().filter(c->c.city().equals(p.city)&&c.stage()==Stage.PAID).count()-8))
-                        .map(c->Map.of("wage",c.wage(),"actualNetDelivered",c.delivered(),"seedSource",c.seedSource().name())).toList());
+                        .map(c->Map.of("resident",CityFoodWorkFeedback.residentAlias(p.city,c.worker()),
+                                "wage",c.wage(),"actualNetDelivered",c.delivered(),"seedSource",c.seedSource().name())).toList());
                 var city=CityRegistryState.get(world).residentOwner(p.chief.getUuid());var food=CityFoodObservation.capture(world,city,p.chief);
+                obs.put("counterparty",visibleResident(world,city,p.chief,p.worker));
+                obs.put("self",p.chief==p.worker);
+                if(p.foodRequest!=null){
+                    var prior=EmeraldLaborState.get(world).publicRequest(p.foodRequest);
+                    if(prior!=null&&prior.resident().equals(p.worker.getUuid())&&prior.city().equals(p.city))
+                        obs.put("inquiry",Map.of("askedAt",prior.tick(),"response",prior.response()));
+                }
                 obs.put("reportedPendingMeals",food.pendingMeals());obs.put("reportedConsumableCarrots",food.personalConsumable());obs.put("foodReportsComplete",food.complete());
                 var market=EmeraldEconomyState.lookup(world);obs.put("recentFoodTrades",market==null?List.of():market.marketHistory(p.city));obs.put("recentPublicQuoteResponses",market==null?List.of():market.marketFeedback(p.city));
                 obs.put("marketSettlementEvidence",(market==null?new EmeraldEconomyState():market).settlementEvidence(p.city));
@@ -1328,7 +1379,8 @@ public final class EmeraldLaborService {
             }
             if(!r.answer.isDone())return;var a=r.answer.join();
             if(world.getTime()<r.tick||world.getTime()-r.tick>200||System.nanoTime()-r.started>TimeUnit.SECONDS.toNanos(10))throw new IllegalStateException("economy-chief-observation-expired");
-            event(Map.of("stage","counter-chief-answer","action",a.action().name(),"reason",a.reason(),"model",a.model(),"wage",r.terms.wage(),"carrots",r.terms.carrots(),"price",r.terms.price()));
+            var answer=Map.<String,Object>of("stage","counter-chief-answer","action",a.action().name(),"reason",a.reason(),"model",a.model(),"wage",r.terms.wage(),"carrots",r.terms.carrots(),"price",r.terms.price());
+            if(p.contract==null)purchaseEvent(p,answer);else event(answer);
             if(a.action()==LaborAnswer.Action.ACCEPT){
                 if(p.contract!=null)acceptWork(world,p);
                 else if(!p.remoteCounter){settleSale(world,p,true);cancelPurchase(p);}
@@ -1380,11 +1432,11 @@ public final class EmeraldLaborService {
         cancelPurchase(p);
         if(p.contract!=null){var state=EmeraldLaborState.get(world);var c=state.contract(p.contract);if(c!=null&&c.stage()==Stage.OFFERED)state.put(c.phase(Stage.DECLINED,0,0,reason));}
         else {
-            EmeraldLaborState.get(world).foodOutcome(p.foodRequest,p.city,p.worker.getUuid(),world.getTime(),
-                    reason.endsWith("wait")?"WAIT":"DECLINED",p.originalCarrots,p.originalPrice,
-                    reason.startsWith("chief-")?"seller-counter-response":"buyer-response");
             // A selected lot without a published price is not a buyer's public bid.
             boolean unpublished=!reason.startsWith("chief-")&&(p.step==Step.SALE_LOT||p.step==Step.SALE_PRICE);
+            EmeraldLaborState.get(world).foodOutcome(p.foodRequest,p.city,p.worker.getUuid(),world.getTime(),
+                    reason.endsWith("wait")?"WAIT":"DECLINED",unpublished?p.originalCarrots:p.carrots,
+                    unpublished?p.originalPrice:p.price,reason.startsWith("chief-")?"seller-counter-response":"buyer-response");
             EmeraldEconomyState.get(world).recordFeedback(p.city,world.getTime(),
                 unpublished?p.originalCarrots:p.carrots,unpublished?p.originalPrice:p.price,
                 reason.startsWith("chief-")?(reason.endsWith("wait")?"SELLER_WAIT":"SELLER_DECLINE"):
@@ -1398,7 +1450,7 @@ public final class EmeraldLaborService {
     private static void failedSale(ServerWorld world,WorkerPending p) {
         var state=EmeraldLaborState.get(world);
         state.foodOutcome(p.foodRequest,p.city,p.worker.getUuid(),world.getTime(),"FAILED",
-                p.originalCarrots,p.originalPrice,"sale-unavailable");
+                p.bidPublished?p.carrots:p.originalCarrots,p.bidPublished?p.price:p.originalPrice,"sale-unavailable");
         state.reviewFood(p.city,world.getTime(),FoodTrigger.UNAVAILABLE);
     }
     private void failProposal(ServerWorld world,WorkerPending p,RuntimeException invalid) {

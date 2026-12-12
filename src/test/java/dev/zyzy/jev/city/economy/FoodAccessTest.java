@@ -9,6 +9,24 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class FoodAccessTest {
+    @Test void sellerKnowsOwnFoodAcrossCropsAndSeedReserve() throws Throwable {
+        EmeraldCodecTestRuntime.run("dev.zyzy.jev.city.economy.FoodAccessChecks","sellerKnowsOwnFoodAcrossCropsAndSeedReserve");
+    }
+    @Test void chiefReconsidersRecentSurveyFailuresButRetiresOldResults() throws Throwable {
+        EmeraldCodecTestRuntime.run("dev.zyzy.jev.city.economy.FoodAccessChecks","chiefReconsidersRecentSurveyFailuresButRetiresOldResults");
+    }
+    @Test void noExecutablePurchaseIsNotARefusal() throws Throwable {
+        EmeraldCodecTestRuntime.run("dev.zyzy.jev.city.economy.FoodAccessChecks","noExecutablePurchaseIsNotARefusal");
+    }
+    @Test void visibleFoodWindowKeepsAnAskAlongsideAnIndependentJobInquiry() throws Throwable {
+        EmeraldCodecTestRuntime.run("dev.zyzy.jev.city.economy.FoodAccessChecks","visibleFoodWindowKeepsAnAskAlongsideAnIndependentJobInquiry");
+    }
+    @Test void capturePinsAskEvenWhenAnotherOneArrivesOnTheSameTick() throws Throwable {
+        EmeraldCodecTestRuntime.run("dev.zyzy.jev.city.economy.FoodAccessChecks","capturePinsAskEvenWhenAnotherOneArrivesOnTheSameTick");
+    }
+    @Test void workInterestAndMealsDoNotEraseFoodTerms() throws Throwable {
+        EmeraldCodecTestRuntime.run("dev.zyzy.jev.city.economy.FoodAccessChecks","workInterestAndMealsDoNotEraseFoodTerms");
+    }
     @Test void arrivalsAndBlockedGrantsRevisitWithoutForcingAnyone() throws Throwable {
         EmeraldCodecTestRuntime.run("dev.zyzy.jev.city.economy.FoodAccessChecks","arrivalsAndBlockedGrantsRevisitWithoutForcingAnyone");
     }
@@ -21,6 +39,84 @@ class FoodAccessTest {
 }
 
 class FoodAccessChecks {
+    void sellerKnowsOwnFoodAcrossCropsAndSeedReserve() {
+        var bag=new net.minecraft.inventory.SimpleInventory(8);
+        bag.setStack(0,new net.minecraft.item.ItemStack(net.minecraft.item.Items.CARROT,1));
+        assertEquals(0,EmeraldTreasuryPurchaseService.ownMealCount(bag,true));
+        bag.setStack(1,new net.minecraft.item.ItemStack(net.minecraft.item.Items.POTATO,2));
+        bag.setStack(2,new net.minecraft.item.ItemStack(net.minecraft.item.Items.BREAD,1));
+        assertEquals(2,EmeraldTreasuryPurchaseService.ownMealCount(bag,true));
+        assertEquals(4,EmeraldTreasuryPurchaseService.ownMealCount(bag,false));
+    }
+    void chiefReconsidersRecentSurveyFailuresButRetiresOldResults() {
+        var live=new EmeraldLaborService.LiveObservation(sage,3,"charter");
+        assertTrue(live.recentFieldVisit(50).isEmpty());
+        live.fieldVisit(100,"public_farm","unavailable");
+        assertTrue(live.recentFieldVisit(99).isEmpty());
+        assertEquals("unavailable",live.recentFieldVisit(110).get("result"));
+        live.fieldVisit(200,"public_store","arrived");
+        assertEquals("public_store",live.recentFieldVisit(201).get("purpose"));
+        assertTrue(live.recentFieldVisit(24200).isEmpty());
+        assertFalse(live.matches(bram,3,"charter"));
+    }
+    void noExecutablePurchaseIsNotARefusal() {
+        var buyer=new net.minecraft.inventory.SimpleInventory(8);
+        var store=new net.minecraft.inventory.SimpleInventory(27);
+        buyer.setStack(0,new net.minecraft.item.ItemStack(net.minecraft.item.Items.EMERALD,2));
+        for(int i=1;i<8;i++)buyer.setStack(i,new net.minecraft.item.ItemStack(net.minecraft.item.Items.STONE,64));
+        store.setStack(0,new net.minecraft.item.ItemStack(net.minecraft.item.Items.CARROT,2));
+        var blocked=EmeraldLaborChoices.saleOptions(buyer,store,1,1,3,1);
+        assertFalse(EmeraldLaborChoices.executableSale(blocked.choices()));
+        buyer.removeStack(1);
+        assertTrue(EmeraldLaborChoices.executableSale(EmeraldLaborChoices.saleOptions(buyer,store,2,3,3,1).choices()));
+        assertFalse(EmeraldLaborChoices.executableSale(EmeraldLaborChoices.remoteSaleOptions(buyer,store,1,1,5,1,false).choices()));
+        assertTrue(EmeraldLaborChoices.executableSale(EmeraldLaborChoices.remoteSaleOptions(buyer,store,1,1,5,1,true).choices()));
+    }
+    void visibleFoodWindowKeepsAnAskAlongsideAnIndependentJobInquiry() {
+        state.enable(town,true);
+        var ask=state.express(town,bram,"ASK_PUBLIC",10);
+        state.express(town,bram,"SEEK_WORK",11);
+        var work=state.latestRequests(town,List.of(bram));
+        var seen=state.capturedPage(town,work,12);
+        assertEquals(ask.id(),EmeraldLaborState.capturedAsk(seen,bram,12));
+        assertEquals(2,seen.size());
+        for(int i=0;i<4;i++)state.express(town,UUID.randomUUID(),"ASK_PUBLIC",13+i);
+        assertNull(EmeraldLaborState.capturedAsk(state.capturedPage(town,work,18),bram,18));
+        assertEquals(ask.id(),EmeraldLaborState.capturedAsk(seen,bram,12));
+    }
+    void capturePinsAskEvenWhenAnotherOneArrivesOnTheSameTick() {
+        state.enable(town,true);
+        var ask=state.express(town,bram,"ASK_PUBLIC",20);
+        var window=state.latestRequests(town,List.of(bram));
+        var later=state.express(town,bram,"ASK_PUBLIC",20);
+        assertEquals(ask.id(),EmeraldLaborState.capturedAsk(window,bram,20));
+        assertNull(EmeraldLaborState.capturedAsk(window,sage,20));
+        assertFalse(state.foodOutcome(ask.id(),town,bram,25,"QUOTED",2,2,"buyer-replied"));
+        assertEquals("UNOBSERVED",state.publicRequest(later.id()).response());
+        assertTrue(state.foodOutcome(later.id(),town,bram,30,"QUOTED",1,1,"buyer-replied"));
+        var restored=EmeraldLaborState.fromNbt(state.writeNbt(new NbtCompound(),null),null);
+        restored.resumed();
+        var request=restored.publicRequest(later.id());
+        assertEquals("FAILED",request.response());
+        assertEquals("interrupted",request.result());
+        assertEquals(1,request.price());
+        assertTrue(request.open());
+    }
+    void workInterestAndMealsDoNotEraseFoodTerms() {
+        state.enable(town,true);
+        var ask=state.express(town,bram,"ASK_PUBLIC",20);
+        state.express(town,bram,"SEEK_WORK",30);
+        assertEquals(ask,state.foodRequest(town,bram,31));
+        assertTrue(state.foodOutcome(ask.id(),town,bram,41,"DECLINED",1,1,"seller-counter-response"));
+        assertEquals(1,state.foodAccess(town,42,0,null).get("activeFoodRequests"));
+        assertTrue(state.foodOutcome(ask.id(),town,bram,43,"ATE",0,0,"meal-observed"));
+        var r=EmeraldLaborState.fromNbt(state.writeNbt(new NbtCompound(),null),null);
+        assertEquals("DECLINED",r.publicRequest(ask.id()).response());
+        assertEquals(41L,r.publicRequest(ask.id()).responseTick());
+        assertEquals(43L,r.publicRequest(ask.id()).publicView().get("mealTick"));
+        assertEquals(0,r.foodAccess(town,44,0,null).get("activeFoodRequests"));
+        assertFalse(r.foodOutcome(ask.id(),town,bram,45,"ATE",0,0,"meal-observed"));
+    }
     void arrivalsAndBlockedGrantsRevisitWithoutForcingAnyone() {
         state.enable(town,true);
         state.defer(town,31125);
@@ -56,7 +152,8 @@ class FoodAccessChecks {
         assertEquals("UNOBSERVED",restored.publicRequest(other.id()).response());
         assertFalse(restored.foodOutcome(ask.id(),town,bram,44,"FAILED",1,1,"stale"));
         assertTrue(restored.foodOutcome(ask.id(),town,bram,45,"ATE",0,0,"meal-observed"));
-        assertEquals("ATE",restored.publicRequest(ask.id()).response());
+        assertEquals("TRADED",restored.publicRequest(ask.id()).response());
+        assertEquals(45L,restored.publicRequest(ask.id()).mealTick());
         assertFalse(restored.foodAccess(town,46,0,null).containsKey("uncoveredToday"));
     }
     static void initializeRegistries() { SharedConstants.createGameVersion(); Bootstrap.initialize(); }
