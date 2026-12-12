@@ -146,7 +146,7 @@ class EmeraldLaborChoicesChecks {
                 java.util.stream.Collectors.toMap(i->"r0123456789abcd"+String.format("%02d",i),i->i%2==0)));
         observation.put("lastFieldVisit",java.util.Map.of("purpose","public_farm_store_geometry","tick",now-1,"result","unavailable"));
         observation.put("foodAccess", java.util.Map.of("activeFoodRequests", 64, "deferredResidents", 8,
-                "publicMeals", 1728, "uncoveredToday", 128, "nextMealShortfall", 128, "adultsPerDay", 128, "recent", recentAccess));
+                "seenDueWithoutFood", 128, "servableFromSeenStock", 128, "publicMeals", 1728, "uncoveredToday", 128, "nextMealShortfall", 128, "adultsPerDay", 128, "recent", recentAccess));
         var purchases = new EmeraldEconomyState();
         for (int i = 0; i < 8; i++) {
             purchases.recordPublicPurchase(new EmeraldEconomyState.PublicCarrotPurchase(city,
@@ -180,6 +180,8 @@ class EmeraldLaborChoicesChecks {
             var planning = outer.getAsJsonArray("messages").get(0).getAsJsonObject().get("content").getAsString();
             assertTrue(planning.contains("foodAccess"));
             assertTrue(planning.contains("positive bid"));
+            assertTrue(planning.contains("seenDueWithoutFood"));
+            assertTrue(planning.contains("servableFromSeenStock"));
             var access = state.getAsJsonObject("observation").getAsJsonObject("foodAccess");
             assertEquals(64, access.get("activeFoodRequests").getAsInt());
             assertEquals(128, access.get("uncoveredToday").getAsInt());

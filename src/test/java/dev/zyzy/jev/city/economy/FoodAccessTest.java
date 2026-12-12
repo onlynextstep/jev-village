@@ -9,6 +9,12 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class FoodAccessTest {
+    @Test void visibleHungerIsUsefulEvenWhenTownTotalsAreUnknown() throws Throwable {
+        EmeraldCodecTestRuntime.run("dev.zyzy.jev.city.economy.FoodAccessChecks","visibleHungerIsUsefulEvenWhenTownTotalsAreUnknown");
+    }
+    @Test void aBriefQuestionCannotClaimAWaitingOrTravellingActor() throws Throwable {
+        EmeraldCodecTestRuntime.run("dev.zyzy.jev.city.economy.FoodAccessChecks","aBriefQuestionCannotClaimAWaitingOrTravellingActor");
+    }
     @Test void turningDownWorkReopensPlanningWithoutAssigningAnything() throws Throwable {
         EmeraldCodecTestRuntime.run("dev.zyzy.jev.city.economy.FoodAccessChecks","turningDownWorkReopensPlanningWithoutAssigningAnything");
     }
@@ -48,6 +54,29 @@ class FoodAccessTest {
 }
 
 class FoodAccessChecks {
+    void visibleHungerIsUsefulEvenWhenTownTotalsAreUnknown(){
+        var partial=new dev.zyzy.jev.city.CityFoodDemand(4,9,33,5,3,false,1,50,33,5,null);
+        var evidence=new dev.zyzy.jev.city.CityFoodObservation.Evidence(partial,200,1,0,null,2);
+        var facts=evidence.localFoodAccess();
+        assertEquals(2,facts.get("seenDueWithoutFood"));
+        assertEquals(2,facts.get("servableFromSeenStock"));
+        assertNull(evidence.nextMealShortfall());
+        assertFalse(facts.containsKey("uncoveredToday"));
+        var poor=new dev.zyzy.jev.city.CityFoodDemand(4,9,1,12,3,false,0,0,1,12,3);
+        assertEquals(1,new dev.zyzy.jev.city.CityFoodObservation.Evidence(poor,200,0,1,null,3)
+                .localFoodAccess().get("servableFromSeenStock"));
+        assertTrue(new dev.zyzy.jev.city.CityFoodObservation.Evidence(partial,0,1,0,null).localFoodAccess().isEmpty());
+    }
+    void aBriefQuestionCannotClaimAWaitingOrTravellingActor(){
+        var inFlight=new java.util.concurrent.CompletableFuture<Void>();
+        assertTrue(EmeraldLaborService.briefFoodQuestion(inFlight,100,120,10,999999999));
+        assertFalse(EmeraldLaborService.briefFoodQuestion(inFlight,100,141,10,999999999));
+        assertFalse(EmeraldLaborService.briefFoodQuestion(inFlight,100,101,10,2000000011L));
+        assertFalse(EmeraldLaborService.briefFoodQuestion(inFlight,100,99,10,200));
+        assertFalse(EmeraldLaborService.briefFoodQuestion(null,100,101,10,200));
+        inFlight.complete(null);
+        assertFalse(EmeraldLaborService.briefFoodQuestion(inFlight,100,102,10,300));
+    }
     void turningDownWorkReopensPlanningWithoutAssigningAnything() {
         state.enable(town,true);
         state.defer(town,8200);

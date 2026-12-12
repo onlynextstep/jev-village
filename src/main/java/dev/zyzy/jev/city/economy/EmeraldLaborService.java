@@ -286,6 +286,29 @@ public final class EmeraldLaborService {
         thread(world);if(!canProcure(world,enterprise))return Map.of("status","not-requested","reason","opportunity-unavailable");
         return get(world.getServer()).procurement.begin(world,enterprise,request,tick,nanos);
     }
+    static boolean briefFoodQuestion(CompletableFuture<?> answer,long tick,long now,long started,long nanos) {
+        return answer!=null&&!answer.isDone()&&EmeraldEnterpriseMarket.answerCurrent(tick,now,started,nanos);
+    }
+    /** Preserve sight only for an actual speaker waiting for a reply. Never bind a candidate list or a walk. */
+    public static boolean awaitingFoodReply(ServerWorld world,VillagerEntity actor) {
+        var s=SERVICES.get(world.getServer());
+        if(s==null||s.closed||world.getEntity(actor.getUuid())!=actor)return false;
+        long now=world.getTime(),nanos=System.nanoTime();
+        var chief=s.chiefPending;
+        if(chief!=null&&chief.chief()==actor&&chief.world()==world&&chief.stockObserved()
+                &&(!chief.buyers().isEmpty()||!chief.recipients().isEmpty()))
+            return briefFoodQuestion(chief.answer(),chief.tick(),now,chief.started(),nanos);
+        var grant=s.grantPending;
+        if(grant!=null&&grant.phase!=Step.APPROACH&&(grant.chief==actor||grant.recipient==actor))
+            return briefFoodQuestion(grant.answer,grant.tick,now,grant.started,nanos);
+        var sale=purchaseProposal(s);
+        if(sale==null||sale.contract!=null||sale.navigationProbe||sale.step==Step.APPROACH
+                ||(sale.chief!=actor&&sale.worker!=actor))return false;
+        var review=s.reviewPending;
+        return review!=null&&review.proposal==sale
+                ? briefFoodQuestion(review.answer,review.tick,now,review.started,nanos)
+                : briefFoodQuestion(sale.answer,sale.tick,now,sale.started,nanos);
+    }
     /** Actual public parties only: an unselected snapshot candidate has no reservation. */
     public static boolean actorConversationBusy(ServerWorld world,UUID actor){
         if(EmeraldTreasuryPurchaseService.actorConversationBusy(world,actor)||dev.zyzy.jev.city.CityLeaderSuccession.busy(world,actor))return true;
@@ -843,6 +866,7 @@ public final class EmeraldLaborService {
             var evidence=stockObserved?CityFoodObservation.captureEvidence(world,city,chief):null;
             var demand=evidence==null?null:evidence.demand();
             var foodAccess=new LinkedHashMap<>(state.foodAccess(city.id(),world.getTime(),deferredResidents,demand));
+            if(evidence!=null)foodAccess.putAll(evidence.localFoodAccess());
             if(evidence!=null&&evidence.nextMealShortfall()!=null)foodAccess.put("nextMealShortfall",evidence.nextMealShortfall());
             obs.put("foodAccess",foodAccess);
             var previousVisit=live.recentFieldVisit(world.getTime());
@@ -1046,9 +1070,11 @@ public final class EmeraldLaborService {
                 surveyPending=new SurveyPending(p,token,target);surveyEvent(surveyPending,"accepted");return;
             }
             boolean laborOffer=a.action()==LaborAnswer.Action.OFFER||a.action()==LaborAnswer.Action.OFFER_YIELD;
-            if(!laborOffer&&(!p.stockObserved()||!canObserveTreasury(world,p.chief(),p.treasury())
-                    ||!same(observedTreasuryInventory(world,p.chief(),p.treasury()),p.stock())))
-                throw new IllegalStateException("economy-chief-observation-expired");
+            if(!laborOffer){
+                if(!p.stockObserved()||!canObserveTreasury(world,p.chief(),p.treasury()))foodGuard="chief-store-observation";
+                else if(!same(observedTreasuryInventory(world,p.chief(),p.treasury()),p.stock()))foodGuard="store-changed";
+                if(foodGuard!=null)throw new IllegalStateException("economy-chief-observation-expired");
+            }
             if(a.action()==LaborAnswer.Action.GRANT){
                 var recipient=p.recipients().get(a.workerIndex());var wallet=EmeraldAccountRegistryState.lookup(world).personal(recipient.getUuid());
                 requirePrivateConversationAvailable(world,p.chief().getUuid(),recipient.getUuid());
@@ -1462,7 +1488,9 @@ public final class EmeraldLaborService {
     private void failProposal(ServerWorld world,WorkerPending p,RuntimeException invalid) {
         cancelPurchase(p);
         if(p.answer!=null)p.answer.cancel(true);if(reviewPending!=null&&reviewPending.proposal==p&&reviewPending.answer!=null)reviewPending.answer.cancel(true);
-        lastError=safe(invalid);event(Map.of("stage","worker-wait","reason",lastError));
+        lastError=safe(invalid);
+        var failure=Map.<String,Object>of("stage","worker-wait","reason",lastError,"economicReceipt",false);
+        if(p.contract==null)purchaseEvent(p,failure);else contractEvent(p,failure);
         if(p.contract==null&&!p.navigationProbe)failedSale(world,p);
         if(p.contract!=null){var state=EmeraldLaborState.get(world);var c=state.contract(p.contract);if(c!=null&&(c.stage()==Stage.OFFERED||c.stage()==Stage.HARVESTING&&!routes.contains(c.id())))state.put(c.phase(Stage.CANCELLED,0,0,"decision-failed"));}
     }

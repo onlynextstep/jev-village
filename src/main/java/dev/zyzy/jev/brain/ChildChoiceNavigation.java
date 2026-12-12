@@ -9,6 +9,11 @@ public final class ChildChoiceNavigation {
     /** Call after Brain/chief updates and before the native MoveControl.tick. */
     public static void pause(VillagerEntity entity) {
         entity.getNavigation().stop();
+        skipMovementInput(entity);
+    }
+
+    /** Neutralize this frame's walk input without stopping navigation or changing the path. */
+    public static void skipMovementInput(VillagerEntity entity) {
         var movement = entity.getMoveControl();
         // stop() does not retire this frame's MOVE_TO. Reset STRAFE/JUMPING first:
         // moveTo alone preserves JUMPING, and ticking zero STRAFE can walk forward

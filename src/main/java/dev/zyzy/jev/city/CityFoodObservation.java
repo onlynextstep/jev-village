@@ -49,7 +49,17 @@ public final class CityFoodObservation {
         return captureEvidence(world,city,chief).demand();
     }
     public record Evidence(CityFoodDemand demand,long expiresTick,int reportedResidents,int unknownStores,
-                           Integer adultsWithoutOwnPortion) {
+                           Integer adultsWithoutOwnPortion,Integer visibleDueWithoutFood) {
+        public Evidence(CityFoodDemand demand,long expiresTick,int reportedResidents,int unknownStores,
+                        Integer adultsWithoutOwnPortion) {
+            this(demand,expiresTick,reportedResidents,unknownStores,adultsWithoutOwnPortion,null);
+        }
+        /** Directly seen adults only. Reports and private surplus cannot cover someone else's meal. */
+        public java.util.Map<String,Object> localFoodAccess(){
+            if(visibleDueWithoutFood==null)return java.util.Map.of();
+            return java.util.Map.of("seenDueWithoutFood",visibleDueWithoutFood,
+                    "servableFromSeenStock",Math.min(visibleDueWithoutFood,demand.publicFoodPortions()));
+        }
         /** One portion per adult. No redistribution of someone else's personal surplus. */
         public Integer nextMealShortfall() {
             if(!demand.complete()||reportedResidents!=0||unknownStores!=0||adultsWithoutOwnPortion==null)return null;
@@ -110,7 +120,7 @@ public final class CityFoodObservation {
         }
         return new Evidence(new CityFoodDemand(adults,unknown,stock,personal,pending,complete&&unknown==0,reported,oldest,
                 stockPortions,personalPortions,ownMealAvailabilityKnown?pendingWithoutOwnMeal:null),expires,reported,unknownStores,
-                complete&&unknown==0&&reported==0?withoutOwnPortion:null);
+                complete&&unknown==0&&reported==0?withoutOwnPortion:null,pendingWithoutOwnMeal);
     }
     static int boundedCarrots(Inventory inventory,int expectedSize) {
         if(inventory.size()!=expectedSize)return -1;

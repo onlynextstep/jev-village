@@ -910,8 +910,15 @@ public final class VillagerController {
     /** Retire vanilla walking only while this actor's exact finite choice awaits a fresh reply. */
     public void coordinateChildChoiceNavigation() {
         if(childContextEligible()&&enterpriseJob==null&&!active&&cityOrderIdle()&&!foodTracked&&!foodRequested
-                &&!childApproachRequested&&!childApproach.active()&&!childChoiceRequested&&!routineRequested)
+                &&!childApproachRequested&&!childApproach.active()&&!childChoiceRequested&&!routineRequested) {
             dev.zyzy.jev.city.economy.EmeraldEnterpriseInquiry.coordinateNavigation(entity);
+            // A short conversation can interrupt a step, never an owned route or a safety response.
+            // Preserve the path and WALK_TARGET so a reply, timeout or refusal releases movement immediately.
+            if(entity.getWorld() instanceof ServerWorld w&&entity.isOnGround()&&!entity.hasVehicle()
+                    &&!entity.isTouchingWater()&&!entity.isInLava()&&!wood.active()&&!tools.active()
+                    &&dev.zyzy.jev.city.economy.EmeraldLaborService.awaitingFoodReply(w,entity))
+                ChildChoiceNavigation.skipMovementInput(entity);
+        }
         coordinateChildApproachWait();
         if (!(entity.getWorld() instanceof ServerWorld world) || entity.getServer()==null
                 || !entity.getServer().isOnThread() || world.getEntity(id())!=entity
