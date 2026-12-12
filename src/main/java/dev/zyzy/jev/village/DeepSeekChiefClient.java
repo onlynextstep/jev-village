@@ -198,6 +198,20 @@ public final class DeepSeekChiefClient {
     }
     /** Measures the same complete serialization before its local request-resource guard. */
     static int laborPayloadBytes(LaborSnapshot snapshot){return laborPayload(snapshot).getBytes(StandardCharsets.UTF_8).length;}
+    /** Never give the model an example using a worker or site absent from this snapshot. */
+    private static String availableExamples(LaborSnapshot snapshot) {
+        var examples=new java.util.ArrayList<String>();
+        for(String action:List.of("OFFER","OFFER_YIELD")){
+            snapshot.workers().stream().filter(w->action.equals("OFFER")?w.privateSeed():w.harvestYield()).findFirst()
+                    .ifPresent(w->examples.add("{\"action\":\""+action+"\",\"worker\":\""+w.alias()+"\",\"wage\":1,\"reason\":\"short explanation\"}"));
+        }
+        if(!snapshot.buyers().isEmpty())examples.add("{\"action\":\"SELL\",\"worker\":\"b0\",\"carrots\":1,\"price\":1,\"reason\":\"short explanation\"}");
+        if(!snapshot.recipients().isEmpty())examples.add("{\"action\":\"GRANT\",\"worker\":\"g0\",\"carrots\":1,\"reason\":\"short explanation\"}");
+        if(!snapshot.surveys().isEmpty())examples.add("{\"action\":\"SURVEY\",\"worker\":\"i0\",\"reason\":\"short explanation\"}");
+        examples.add("{\"action\":\"WAIT\",\"reason\":\"short explanation\"}");
+        return "Reply JSON only. Shapes, not recommendations: "+String.join(" or ",examples)
+                +". For worker copy one exact alias listed for that action in aliasChoices. Empty means unavailable. Never use resident.id or fieldRef as worker. ";
+    }
     private static String laborPayload(LaborSnapshot snapshot) {
         var root = new JsonObject();
         root.addProperty("model", MODEL); root.addProperty("stream", false); root.addProperty("max_tokens", 192);
@@ -225,18 +239,17 @@ public final class DeepSeekChiefClient {
                     + "marketSettlementEvidence counts only retained actual settlements. A quoted price, arrival, acceptance or refusal is not a paid sale or established market value; when settledTradeCount is zero no settled price is supplied. "
                     + "Give one single-line reason of at most 120 characters. No commands or coordinates."
                 : "Manage public treasury/food from supplied facts and anonymous candidates. Private wallets/forecasts are unknown. "
-                + "Reply JSON only: {\"action\":\"OFFER\",\"worker\":\"f0\",\"wage\":1,\"reason\":\"short explanation\"}, {\"action\":\"OFFER_YIELD\",\"worker\":\"f0\",\"wage\":1,\"reason\":\"short explanation\"}, "
-                + "{\"action\":\"SELL\",\"worker\":\"b0\",\"carrots\":1,\"price\":1,\"reason\":\"short explanation\"}, or {\"action\":\"GRANT\",\"worker\":\"g0\",\"carrots\":1,\"reason\":\"short explanation\"}, or {\"action\":\"SURVEY\",\"worker\":\"i0\",\"reason\":\"short explanation\"}, or {\"action\":\"WAIT\",\"reason\":\"short explanation\"}. "
+                + availableExamples(snapshot)
                 + "OFFER requires privateSeed=true; OFFER_YIELD requires harvestYield=true. "
                 + "capturedDirectLaborProposalAliases lists options, not current execution permission. OFFER consumes a private seed. OFFER_YIELD replants from harvest with no pre-existing private seed. Empty lists still allow other actions including noticeOptions. "
                 + (snapshot.observation().containsKey("conditionalLaborPolicy")
                     ? "See conditionalLaborPolicy.seedModes. "
                     : LaborSnapshot.workTerms(LaborSnapshot.SeedSource.HARVEST_YIELD)+" ")
                 + "OFFER fN: propose 1..wageLimit for harvest, replant and net delivery. Worker may counter/refuse. Pay only for performance. laborTermsShared applies to all workers. fieldRef pN means laborFieldObservations row N. Past funds/fields can change; withinTimeWindow is recency only. "
-                + "SELL bN: offer 1..maxCarrots for 1..128 Emeralds total to treasury. A listed buyer had capacity for a positive bid, not necessarily your price. Compare a single meal and smaller batches to actual wage receipts and prior offers. Buyer may counter, decline or wait. "
+                + "SELL bN: offer 1..maxCarrots for 1..128 Emeralds total to treasury. maxCarrots is a batch limit, never a wallet. Buyers had funds for a positive bid at capture, possibly less than your price. Compare a single meal and smaller batches to actual wage receipts and prior offers. Buyer may counter, decline or wait. "
                 + "GRANT gN: offer 1..maxCarrots with no Emerald payment or debt. Transfers require separate resident consent, including travel when needed. "
                 + "SURVEY iN: visit only. public_farm and public_farm_store_geometry give registered sites at captureTick or predicted distance/path/ray geometry, not actual sight, stocks, yields or authority. "
-                + "Use resident.id across rounds; fN/bN/gN only this turn. self is you. Compare your pending meal with others. Private food is unallocated to others. hasOwnMeal by resident id counts any visible edible portion after seed and cargo reserves. Absent means unknown. Zero carrots alone does not imply hunger. Consider today's accessible portions and next harvest after seed costs. "
+                + "Use resident.id across rounds; fN/bN/gN only this turn. self is you. Compare your pending meal with others. Wages and net yields are not market prices. Only settled trade receipts establish a price. Private food is unallocated to others. hasOwnMeal by resident id counts any visible edible portion after seed and cargo reserves. Absent means unknown. Zero carrots alone does not imply hunger. Consider today's accessible portions and next harvest after seed costs. "
                 + "Requests ask for terms. PLANNED, wages, travel and accepted offers do not feed anyone. Only settlement moves money or food. recentPublicCarrotPurchases are treasury purchases from residents. *_UNAVAILABLE is failure, not refusal. TRAVEL_WAIT/DECLINE are travel choices. Missing facts are unknown. "
                 + "Hunger damage after 24000 pending eligible ticks then 1HP each 1200. Peaceful none, easy floor10, normal floor1, hard lethal. Eating resets hunger and heals up to 2. "
                 + "Choose freely, including WAIT. Reason: one line <=120 characters. No commands, coordinates or invented resources.");
@@ -246,7 +259,7 @@ public final class DeepSeekChiefClient {
             system.addProperty("content",system.get("content").getAsString()
                     + " Table rows follow columns and inherit shared fields.");
         if(observation.has("foodAccess"))system.addProperty("content",system.get("content").getAsString()
-                + " foodAccess tracks recent outcomes by resident. Compare unresolved inquiries with actual wages, deliveries and meals. deferredResidents are temporarily busy. uncoveredToday is a visible shortfall, not a forecast. Respect refusals. Consider why a quote or grant failed before choosing fresh terms. mealTick is separate (-1 unknown). A meal does not identify the food source.");
+                + " foodAccess tracks recent outcomes by resident. Compare unresolved inquiries with actual wages, deliveries and meals. deferredResidents are temporarily busy. uncoveredToday counts due meals only. nextMealShortfall estimates one portion each from personal food plus shared stock, ignoring access barriers. Missing is unknown. After WAIT or refusal, consider different terms, people or timing. Respect refusals. Consider why a quote or grant failed before choosing fresh terms. mealTick is separate (-1 unknown). A meal does not identify the food source.");
         if(observation.has("recentUndeliveredProposals"))system.addProperty("content",system.get("content").getAsString()
                 + " NOT_DELIVERED means terms never reached the worker, not a worker refusal, job or payment. localResultId is local history only.");
         if(hasNoticeContext(snapshot))system.addProperty("content",system.get("content").getAsString()
@@ -277,6 +290,11 @@ public final class DeepSeekChiefClient {
         if(!snapshot.procurement()&&snapshot.review()==null){
             var directAliases=new JsonObject();directAliases.add("OFFER",privateSeedAliases);directAliases.add("OFFER_YIELD",harvestYieldAliases);
             state.add("capturedDirectLaborProposalAliases",directAliases);
+            var aliases=directAliases.deepCopy();
+            aliases.add("SELL",RESIDENT_JSON.toJsonTree(snapshot.buyers().stream().map(LaborSnapshot.BuyerCandidate::alias).toList()));
+            aliases.add("GRANT",RESIDENT_JSON.toJsonTree(snapshot.recipients().stream().map(LaborSnapshot.GrantCandidate::alias).toList()));
+            aliases.add("SURVEY",RESIDENT_JSON.toJsonTree(snapshot.surveys().stream().map(ChiefSnapshot.SurveySite::alias).toList()));
+            state.add("aliasChoices",aliases);
         }
         if(observation.has("noticeOptions")){
             for(var value:observation.getAsJsonArray("noticeOptions")){

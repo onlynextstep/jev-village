@@ -9,6 +9,15 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class FoodAccessTest {
+    @Test void turningDownWorkReopensPlanningWithoutAssigningAnything() throws Throwable {
+        EmeraldCodecTestRuntime.run("dev.zyzy.jev.city.economy.FoodAccessChecks","turningDownWorkReopensPlanningWithoutAssigningAnything");
+    }
+    @Test void oneRoundEstimateDoesNotReassignPersonalSurplus() throws Throwable {
+        EmeraldCodecTestRuntime.run("dev.zyzy.jev.city.economy.FoodAccessChecks","oneRoundEstimateDoesNotReassignPersonalSurplus");
+    }
+    @Test void grantPreviewAndRevalidationRequireBothLinesOfSight() throws Throwable {
+        EmeraldCodecTestRuntime.run("dev.zyzy.jev.city.economy.FoodAccessChecks","grantPreviewAndRevalidationRequireBothLinesOfSight");
+    }
     @Test void sellerKnowsOwnFoodAcrossCropsAndSeedReserve() throws Throwable {
         EmeraldCodecTestRuntime.run("dev.zyzy.jev.city.economy.FoodAccessChecks","sellerKnowsOwnFoodAcrossCropsAndSeedReserve");
     }
@@ -39,6 +48,37 @@ class FoodAccessTest {
 }
 
 class FoodAccessChecks {
+    void turningDownWorkReopensPlanningWithoutAssigningAnything() {
+        state.enable(town,true);
+        state.defer(town,8200);
+        var offered=new EmeraldLaborState.Contract(UUID.randomUUID(),town,sage,bram,UUID.randomUUID(),UUID.randomUUID(),
+                net.minecraft.util.math.BlockPos.ORIGIN,net.minecraft.util.math.BlockPos.ORIGIN.east(),
+                1,2200,EmeraldLaborState.Stage.OFFERED,0,0,"offered");
+        state.put(offered);
+        state.finishUnservedWork(offered,"wait",2235);
+        assertEquals(2835,state.next(town));
+        assertEquals(1,state.contracts().size());
+        assertEquals(EmeraldLaborState.Stage.DECLINED,state.contract(offered.id()).stage());
+        assertEquals("wait",state.contract(offered.id()).outcome());
+        assertEquals(0,state.contract(offered.id()).delivered());
+        state.finishUnservedWork(offered,"declined",2400);
+        assertEquals("wait",state.contract(offered.id()).outcome());
+    }
+    void oneRoundEstimateDoesNotReassignPersonalSurplus() {
+        var complete=new dev.zyzy.jev.city.CityFoodDemand(3,0,1,8,0,true,0,0,1,8,0);
+        var direct=new dev.zyzy.jev.city.CityFoodObservation.Evidence(complete,300,0,0,2);
+        assertEquals(0,complete.minimumUncoveredMeals());
+        assertEquals(1,direct.nextMealShortfall());
+        var partial=new dev.zyzy.jev.city.CityFoodDemand(3,1,1,8,0,false,0,0,1,8,0);
+        assertNull(new dev.zyzy.jev.city.CityFoodObservation.Evidence(partial,300,0,0,2).nextMealShortfall());
+        assertNull(new dev.zyzy.jev.city.CityFoodObservation.Evidence(complete,300,1,0,null).nextMealShortfall());
+    }
+    void grantPreviewAndRevalidationRequireBothLinesOfSight() {
+        assertEquals("recipient-store-sight",EmeraldLaborService.grantSightBlocker(true,false));
+        assertEquals("recipient-chief-sight",EmeraldLaborService.grantSightBlocker(false,true));
+        assertEquals("recipient-chief-sight",EmeraldLaborService.grantSightBlocker(false,false));
+        assertNull(EmeraldLaborService.grantSightBlocker(true,true));
+    }
     void sellerKnowsOwnFoodAcrossCropsAndSeedReserve() {
         var bag=new net.minecraft.inventory.SimpleInventory(8);
         bag.setStack(0,new net.minecraft.item.ItemStack(net.minecraft.item.Items.CARROT,1));

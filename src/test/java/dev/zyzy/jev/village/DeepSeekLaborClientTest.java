@@ -37,6 +37,13 @@ class DeepSeekLaborClientTest {
                 }
                 var prompt=messages.get(0).getAsJsonObject().get("content").getAsString();
                 assertTrue(prompt.contains("capturedDirectLaborProposalAliases"));
+                assertFalse(prompt.contains("\"worker\":\"b0\""));
+                assertFalse(prompt.contains("\"worker\":\"g0\""));
+                assertFalse(prompt.contains("\"worker\":\"i0\""));
+                assertEquals(examples.get(i).stream().anyMatch(LaborSnapshot.Candidate::privateSeed),
+                        prompt.contains("\"action\":\"OFFER\""));
+                assertEquals(examples.get(i).stream().anyMatch(LaborSnapshot.Candidate::harvestYield),
+                        prompt.contains("\"action\":\"OFFER_YIELD\""));
                 assertTrue(prompt.contains("no pre-existing private seed"));
                 assertTrue(prompt.contains("not current execution permission"));
                 assertTrue(prompt.contains("noticeOptions"));
@@ -104,6 +111,10 @@ class DeepSeekLaborClientTest {
             assertTrue(observation.get("treasuryEmeralds").isJsonNull());assertTrue(observation.get("publicCarrots").isJsonNull());
             assertEquals(1,observation.getAsJsonObject("farmReport").get("observedMature").getAsInt());assertEquals(18,observation.getAsJsonObject("farmReport").get("unknown").getAsInt());
             var site=state.getAsJsonArray("surveys").get(0).getAsJsonObject();assertEquals("public_farm_store_geometry",site.get("purpose").getAsString());assertFalse(site.has("position"));assertFalse(site.has("age"));assertFalse(site.has("stock"));
+            assertTrue(prompt.contains("\"worker\":\"i0\""));
+            assertFalse(prompt.contains("\"worker\":\"f0\""));
+            assertEquals("i0",state.getAsJsonObject("aliasChoices").getAsJsonArray("SURVEY").get(0).getAsString());
+            assertTrue(state.getAsJsonObject("aliasChoices").getAsJsonArray("GRANT").isEmpty());
             assertTrue(prompt.contains("predicted distance/path/ray geometry"));assertTrue(state.getAsJsonArray("workers").isEmpty());
             assertEquals(LaborAnswer.Action.WAIT,DeepSeekChiefClient.parseLabor(envelope("{\"action\":\"WAIT\",\"reason\":\"Remain here\"}"),snapshot).action());
             assertThrows(IllegalArgumentException.class,()->DeepSeekChiefClient.parseLabor(envelope("{\"action\":\"OFFER_YIELD\",\"worker\":\"f0\",\"wage\":1,\"reason\":\"Not authorized by geometry\"}"),snapshot));

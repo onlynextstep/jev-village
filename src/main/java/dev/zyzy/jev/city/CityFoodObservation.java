@@ -48,10 +48,17 @@ public final class CityFoodObservation {
     public static CityFoodDemand capture(ServerWorld world,CityRegistryState.City city,VillagerEntity chief) {
         return captureEvidence(world,city,chief).demand();
     }
-    public record Evidence(CityFoodDemand demand,long expiresTick,int reportedResidents,int unknownStores) { }
+    public record Evidence(CityFoodDemand demand,long expiresTick,int reportedResidents,int unknownStores,
+                           Integer adultsWithoutOwnPortion) {
+        /** One portion per adult. No redistribution of someone else's personal surplus. */
+        public Integer nextMealShortfall() {
+            if(!demand.complete()||reportedResidents!=0||unknownStores!=0||adultsWithoutOwnPortion==null)return null;
+            return Math.max(0,adultsWithoutOwnPortion-demand.publicFoodPortions());
+        }
+    }
     public static Evidence captureEvidence(ServerWorld world,CityRegistryState.City city,VillagerEntity chief) {
         int adults=0,unknown=0,personal=0,pending=0,stock=0,unknownStores=0;
-        int personalPortions=0,stockPortions=0,pendingWithoutOwnMeal=0;
+        int personalPortions=0,stockPortions=0,pendingWithoutOwnMeal=0,withoutOwnPortion=0;
         boolean ownMealAvailabilityKnown=true;
         long expires=world.getTime()>Long.MAX_VALUE-1200?world.getTime():world.getTime()+1200;
         int reported=0;
@@ -61,7 +68,7 @@ public final class CityFoodObservation {
                 &&!chief.isRemoved()&&!chief.isBaby()&&chief.getUuid().equals(city.leader())
                 &&Boolean.TRUE.equals(city.residents().get(chief.getUuid()))&&city.contains(chief.getBlockPos())
                 &&chief.getCommandTags().contains(VillageChiefService.CHIEF_TAG);
-        if(!complete)return new Evidence(new CityFoodDemand(0,(int)city.living(),0,0,0,false),world.getTime(),0,city.barrels().size());
+        if(!complete)return new Evidence(new CityFoodDemand(0,(int)city.living(),0,0,0,false),world.getTime(),0,city.barrels().size(),null);
         for(var entry:city.residents().entrySet()) {
             if(!entry.getValue())continue;
             var entity=world.getEntity(entry.getKey());
@@ -89,6 +96,7 @@ public final class CityFoodObservation {
             adults++;
             personal+=portions.carrots();
             personalPortions+=portions.total();
+            if(portions.total()==0)withoutOwnPortion++;
             if(food.pending()) {pending++;if(portions.total()==0)pendingWithoutOwnMeal++;}
         }
         for(var pos:city.barrels()) {
@@ -101,7 +109,8 @@ public final class CityFoodObservation {
             stock+=portions.carrots();stockPortions+=portions.total();
         }
         return new Evidence(new CityFoodDemand(adults,unknown,stock,personal,pending,complete&&unknown==0,reported,oldest,
-                stockPortions,personalPortions,ownMealAvailabilityKnown?pendingWithoutOwnMeal:null),expires,reported,unknownStores);
+                stockPortions,personalPortions,ownMealAvailabilityKnown?pendingWithoutOwnMeal:null),expires,reported,unknownStores,
+                complete&&unknown==0&&reported==0?withoutOwnPortion:null);
     }
     static int boundedCarrots(Inventory inventory,int expectedSize) {
         if(inventory.size()!=expectedSize)return -1;

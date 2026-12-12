@@ -420,6 +420,12 @@ public final class EmeraldLaborState extends PersistentState {
         if(tick<0)throw new IllegalArgumentException("economy-labor-review-tick");
         if(enabled(city))defer(city,Math.min(next(city),Math.addExact(tick,20)));
     }
+    /** A worker reply ends only this offer. The next planning turn may choose entirely different terms. */
+    void finishUnservedWork(Contract offer,String outcome,long now) {
+        if(offer==null||offer.stage()!=Stage.OFFERED||!offer.equals(contract(offer.id())))return;
+        put(offer.phase(Stage.DECLINED,0,0,outcome));
+        reviewFood(offer.city(),now,FoodTrigger.OUTSTANDING);
+    }
     public Contract contract(UUID id) { return contracts.get(id); }
     public List<Contract> contracts() { return List.copyOf(contracts.values()); }
     /** Actual unpaid public work only; this observation neither pays nor creates spendable credit. */
