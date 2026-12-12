@@ -88,12 +88,22 @@ Contract and event pages cover the whole save, newest first, two rows per page. 
 
 One paid job or one meal leaves long-term supply an open question. Keep the same residents in view across several cycles.
 
+### What the chief can see
+
+Starting in 0.2.1, the chief can compare recent inquiries, wages, trades and aid by resident alias. Labels such as `b0`, `g0` and `f0` last one turn. Use the UUID for tracking. Quotes, counteroffers, arrivals and settlements are separate events. Count aid only when `DELIVERED`. Check `meal-consumed` or an increase in the meal counter for eating.
+
+In a `chief-request`, `foodAccess.uncoveredToday` covers meals already due. `nextMealShortfall` estimates how many portions would be missing if each adult needed one meal, using each resident's own food and shared stock. A neighbor's surplus stays private. Incomplete observations can leave these fields absent. Residents decide for themselves whether to participate.
+
+When the chief can see the barrel but cannot see the entire village, look for `seenDueWithoutFood` and `servableFromSeenStock`. The former counts directly observed adults who have a meal due and no portion of their own. The latter caps that number at the observed public portions. A portion in storage still needs a viable path and a consenting recipient. These counts exclude people known only from older reports.
+
 ### Stop the experiment
 
+To keep the current settings, save and quit or enter `stop` on the dedicated server console. The save retains those switches. To return to offline mode, switch off meals first. Turning off public hiring while meals are active can let residents fetch free food from the public barrel. Record that separately from paid purchases.
+
 ```mcfunction
+/jevcity food off Brook
 /jevcity economy market off Brook
 /jevcity economy labor off Brook
-/jevcity food off Brook
 /jev chief mode rule
 /jev mode rule
 ```

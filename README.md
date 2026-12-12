@@ -12,7 +12,7 @@
 
 A Fabric mod for Minecraft Java **1.21.1**. Watch individual villagers work, track meals, and follow physical emeralds from the village treasury to a worker's pocket. Start locally without an API key. For a live experiment, let Jev villagers respond to offers from a DeepSeek village chief.
 
-[**Download v0.2.0**](https://github.com/onlynextstep/jev-village/releases/tag/v0.2.0)　·　[Importable modpack](https://github.com/onlynextstep/jev-village/releases/download/v0.2.0/jev-village-0.2.0.mrpack)　·　[Fabric mod JAR](https://github.com/onlynextstep/jev-village/releases/download/v0.2.0/jev-minecraft-0.2.0.jar)　·　[MIT](LICENSE)
+[**Download v0.2.1**](https://github.com/onlynextstep/jev-village/releases/tag/v0.2.1)　·　[Importable modpack](https://github.com/onlynextstep/jev-village/releases/download/v0.2.1/jev-village-0.2.1.mrpack)　·　[Fabric mod JAR](https://github.com/onlynextstep/jev-village/releases/download/v0.2.1/jev-minecraft-0.2.1.jar)　·　[MIT](LICENSE)
 
 ![Gameplay recording of Brook with three residents, their professions, health and current actions](docs/images/brook.gif)
 
@@ -20,7 +20,7 @@ A Fabric mod for Minecraft Java **1.21.1**. Watch individual villagers work, tra
 
 ## Meet Sage, Iris and Bram
 
-1. **Install one way.** Import the [`.mrpack`](https://github.com/onlynextstep/jev-village/releases/download/v0.2.0/jev-village-0.2.0.mrpack) as a new instance in the Modrinth App or Prism Launcher. Already using Fabric? Put the [mod JAR](https://github.com/onlynextstep/jev-village/releases/download/v0.2.0/jev-minecraft-0.2.0.jar) and [Fabric API 0.116.12](https://modrinth.com/mod/fabric-api/version/Lwt6YYHL) in `mods` with [Fabric Loader](https://fabricmc.net/use/installer/) 0.19.3 and Java 21.
+1. **Install one way.** Import the [`.mrpack`](https://github.com/onlynextstep/jev-village/releases/download/v0.2.1/jev-village-0.2.1.mrpack) as a new instance in the Modrinth App or Prism Launcher. Already using Fabric? Put the [mod JAR](https://github.com/onlynextstep/jev-village/releases/download/v0.2.1/jev-minecraft-0.2.1.jar) and [Fabric API 0.116.12](https://modrinth.com/mod/fabric-api/version/Lwt6YYHL) in `mods` with [Fabric Loader](https://fabricmc.net/use/installer/) 0.19.3 and Java 21.
 2. Create a **new Superflat world** using the default preset, Creative mode, commands enabled and Peaceful difficulty. Choose clear grass away from animals or buildings. Stand on the ground.
 3. Run these lines individually in chat.
 
@@ -53,6 +53,6 @@ With a JDK 21 and internet access for the first dependency download, open PowerS
 .\gradlew.bat build
 ```
 
-The build runs tests and checks both `build/libs/jev-minecraft-0.2.0.jar` and `build/distributions/jev-village-0.2.0.mrpack`. It needs no provider keys. For development, `.\gradlew.bat runClient` opens the game. See the [contributor guide](CONTRIBUTING.md) for the code map and the [security policy](SECURITY.md) for private reporting.
+The build runs tests and checks both `build/libs/jev-minecraft-0.2.1.jar` and `build/distributions/jev-village-0.2.1.mrpack`. It needs no provider keys. For development, `.\gradlew.bat runClient` opens the game. See the [contributor guide](CONTRIBUTING.md) for the code map and the [security policy](SECURITY.md) for private reporting.
 
 **Experimental release.** Use a disposable world and back up saves before upgrading. Automatic housing, expansion and a complete autonomous economy are still research goals. Jev Village is an independent project. It is not an official Minecraft product and is not approved by or associated with Mojang or Microsoft.

@@ -12,7 +12,7 @@
 
 这是一个适用于 Minecraft Java 版 **1.21.1** 的 Fabric 模组。你可以跟着同一名村民，看他做了什么工作、拿到多少工资、最后有没有吃上饭。首次游玩不需要 API 密钥。开启真实模型后，DeepSeek 村长可以提出雇佣条件，村民用 Jev 独立决定接单还是拒绝。
 
-[**下载 v0.2.0**](https://github.com/onlynextstep/jev-village/releases/tag/v0.2.0)　·　[启动器整合包](https://github.com/onlynextstep/jev-village/releases/download/v0.2.0/jev-village-0.2.0.mrpack)　·　[单独下载模组](https://github.com/onlynextstep/jev-village/releases/download/v0.2.0/jev-minecraft-0.2.0.jar)　·　[MIT 许可](LICENSE)
+[**下载 v0.2.1**](https://github.com/onlynextstep/jev-village/releases/tag/v0.2.1)　·　[启动器整合包](https://github.com/onlynextstep/jev-village/releases/download/v0.2.1/jev-village-0.2.1.mrpack)　·　[单独下载模组](https://github.com/onlynextstep/jev-village/releases/download/v0.2.1/jev-minecraft-0.2.1.jar)　·　[MIT 许可](LICENSE)
 
 ![游戏实录，实验村三名居民的职业、生命值和行动随游戏变化](docs/images/brook-zh.gif)
 
@@ -20,7 +20,7 @@
 
 ## 第一次进村
 
-1. **选一种安装方式。** 推荐用 Modrinth App 或 Prism Launcher 把 [`.mrpack` 整合包](https://github.com/onlynextstep/jev-village/releases/download/v0.2.0/jev-village-0.2.0.mrpack) 导入为新实例。已有 Fabric 环境时，把[模组 JAR](https://github.com/onlynextstep/jev-village/releases/download/v0.2.0/jev-minecraft-0.2.0.jar) 和 [Fabric API 0.116.12](https://modrinth.com/mod/fabric-api/version/Lwt6YYHL) 放入该实例的 `mods` 文件夹。使用 [Fabric Loader](https://fabricmc.net/use/installer/) 0.19.3 和 Java 21。
+1. **选一种安装方式。** 推荐用 Modrinth App 或 Prism Launcher 把 [`.mrpack` 整合包](https://github.com/onlynextstep/jev-village/releases/download/v0.2.1/jev-village-0.2.1.mrpack) 导入为新实例。已有 Fabric 环境时，把[模组 JAR](https://github.com/onlynextstep/jev-village/releases/download/v0.2.1/jev-minecraft-0.2.1.jar) 和 [Fabric API 0.116.12](https://modrinth.com/mod/fabric-api/version/Lwt6YYHL) 放入该实例的 `mods` 文件夹。使用 [Fabric Loader](https://fabricmc.net/use/installer/) 0.19.3 和 Java 21。
 2. **新建专用测试存档**，选默认超平坦预设、创造模式、和平难度，允许使用命令。找一片远离动物和建筑的平地，落到草方块上。
 3. 打开聊天框，依次执行以下三条命令，每条单独回车。
 
@@ -53,6 +53,6 @@
 .\gradlew.bat build
 ```
 
-构建会运行自动化测试并校验模组和整合包，无需任何模型密钥。产物在 `build/libs/jev-minecraft-0.2.0.jar` 和 `build/distributions/jev-village-0.2.0.mrpack`。开发环境可用 `.\gradlew.bat runClient` 启动游戏。另见[贡献指南](CONTRIBUTING.md)和[安全反馈](SECURITY.md)。
+构建会运行自动化测试并校验模组和整合包，无需任何模型密钥。产物在 `build/libs/jev-minecraft-0.2.1.jar` 和 `build/distributions/jev-village-0.2.1.mrpack`。开发环境可用 `.\gradlew.bat runClient` 启动游戏。另见[贡献指南](CONTRIBUTING.md)和[安全反馈](SECURITY.md)。
 
 **当前为实验版。** 请使用独立测试世界，升级前备份存档。村庄自主建房、扩张和长期稳定经营仍在研究中。Jev Village 是独立项目，未经 Mojang 或 Microsoft 批准，与两家公司无关联。

@@ -88,12 +88,22 @@
 
 一份已付款的工作或一次进食只能证明这一回的结果。要判断能否持续供养，需跨多个周期跟踪同一批居民。
 
+### 村长能看到什么
+
+从 0.2.1 起，村长能按匿名居民编号对照最近的询价、工资、交易和救济结果。每轮的 `b0`、`g0` 和 `f0` 只在该轮有效，长期追踪请用 UUID。报价、还价、到达和成交分别记录。只有 `DELIVERED` 的救济才实际交粮，只有 `meal-consumed` 或用餐数增加才确认吃饭。
+
+在 `chief-request` 的 `foodAccess` 里，`uncoveredToday` 只计算已经到期但无法覆盖的餐数。`nextMealShortfall` 估算每位成人再吃一餐时，按各自的口粮和公粮还缺几份。村民的余粮不会自动算给邻居。观察不全时相应字段可能缺失。村长只能提议，不能替另一位居民答应。
+
+如果村长看得到公库，却无法同时看清全村，可以对照 `seenDueWithoutFood` 和 `servableFromSeenStock`。前者只数眼前待餐且没有可食口粮的成年人，后者表示可见公粮在数量上最多能覆盖其中几人。只出现在旧报告中的居民不计入。要真正吃上饭，仍要有路可走、有人同意、完成交接。
+
 ### 停止实验
 
+如果只想保留当前进度，直接保存退出，专服在控制台执行 `stop`。下次进入时原有开关会保留。想恢复离线模式，请先关用餐计时。只关雇佣时，仍在运行的用餐系统可能让居民去公共桶免费领取，这种领取要与付费买粮分开统计。
+
 ```mcfunction
+/jevcity food off Brook
 /jevcity economy market off Brook
 /jevcity economy labor off Brook
-/jevcity food off Brook
 /jev chief mode rule
 /jev mode rule
 ```
